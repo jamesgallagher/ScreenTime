@@ -49,6 +49,8 @@ import au.screentime.core.time.formatDuration
 import au.screentime.core.ui.ScreenTimeTheme
 import au.screentime.kid.ask.AskAndMessage
 import au.screentime.kid.ask.Look
+import au.screentime.kid.messages.OpenMessages
+import au.screentime.kid.messages.ReplyCard
 import au.screentime.kid.parentmode.ParentButton
 import au.screentime.kid.parentmode.ParentModeBanner
 import au.screentime.kid.sos.SosButton
@@ -61,7 +63,7 @@ import kotlinx.coroutines.delay
 
 /**
  * The kid's main screen (docs/SPEC.md §16.2): "Hi Alex", the ring with the time left, bedtime, "Offline · still
- * counting" when the last sync failed, **Ask for more time**, **Message Mum and Dad** and **I'm the parent**; in
+ * counting" when the last sync failed, **Ask for more time**, **Messages** and **I'm the parent**; in
  * parent mode the parent mode banner with **End now**. A phone with a SIM has the **SOS** button in the top corner,
  * and the SOS screens cover everything while they are up.
  */
@@ -121,6 +123,7 @@ private fun Home(s: KidStatus) {
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Greeting(s.kidName, s.shared)
+                    ReplyCard(s, Look.DAY, onOpen = { OpenMessages.open() }, modifier = Modifier.padding(top = 16.dp))
                     Spacer(Modifier.height(16.dp))
                     Details(s, TextAlign.Start)
                     Spacer(Modifier.height(24.dp))
@@ -130,6 +133,8 @@ private fun Home(s: KidStatus) {
         } else {
             Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Greeting(s.kidName, s.shared, Modifier.fillMaxWidth().padding(end = 80.dp))
+                // The newest message from Mum or Dad, above the ring (docs/SPEC.md §12.13, K1).
+                ReplyCard(s, Look.DAY, onOpen = { OpenMessages.open() }, modifier = Modifier.padding(top = 16.dp))
                 Spacer(Modifier.weight(1f))
                 Ring(s, left)
                 Spacer(Modifier.height(24.dp))
@@ -143,7 +148,7 @@ private fun Home(s: KidStatus) {
 }
 
 /**
- * **Ask for more time**, **Message Mum and Dad** and **I'm the parent**; while parent mode is on, the parent mode
+ * **Ask for more time**, **Messages** and **I'm the parent**; while parent mode is on, the parent mode
  * banner with **End now** instead.
  */
 @Composable
