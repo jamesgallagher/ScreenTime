@@ -1,7 +1,7 @@
 import type { DeviceForm, Pool, Today, TodayKid, TodayPool } from '@screentime/schemas';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Moon, RefreshCw, SlidersHorizontal, Users } from 'lucide-react';
+import { MessageCircle, Moon, RefreshCw, SlidersHorizontal, Users } from 'lucide-react';
 import { useState } from 'react';
 import { AdjustDialog } from '@/components/adjust-dialog';
 import { BedtimeDialog } from '@/components/bedtime-dialog';
@@ -146,11 +146,16 @@ function KidCard({
       <CardContent className="flex flex-col gap-5">
         <div className="flex items-center gap-3">
           <KidAvatar name={kid.name} color={kid.avatarColor} form={shared ? (form ?? 'tablet') : undefined} />
-          <h2 className="text-lg font-semibold">
+          <h2 className="flex-1 text-lg font-semibold">
             <Link to="/kids/$kidId" params={{ kidId: kid.id }} className="underline-offset-4 hover:underline">
               {kid.name}
             </Link>
           </h2>
+          <Button variant="outline" size="icon" className="size-11 text-primary" asChild>
+            <Link to="/inbox" search={{ tab: 'messages', kid: kid.id }} aria-label={`Message ${kid.name}`}>
+              <MessageCircle />
+            </Link>
+          </Button>
         </div>
         {poolsShown(kid).map((pool) => (
           <PoolRow

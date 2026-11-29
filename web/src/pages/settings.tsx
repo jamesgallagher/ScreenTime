@@ -16,6 +16,7 @@ export function SettingsPage() {
       <ParentCodeCard />
       <NotificationsCard />
       <PresetsCard />
+      <PresetsCard kind="reply" />
       <ParentsCard />
       <FamilyCard />
     </div>

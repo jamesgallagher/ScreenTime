@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { ApiError } from '@/lib/api';
 import { api } from '@/lib/auth';
+import { fetchReplyPresets, saveReplyPresets } from '@/lib/messages';
 import { MAX_PRESETS, PRESET_MAX_LENGTH, presetErrors } from '@/lib/settings';
 
 interface Row {
@@ -26,24 +27,47 @@ function bodyOf(rows: Row[]) {
   return rows.map((r) => ({ text: r.text.trim() }));
 }
 
+/** The two preset lists: the kid's ready-made messages (Q29) and the parents' quick replies (Q45, §12.13). */
+const KINDS = {
+  kid: {
+    queryKey: 'message-presets',
+    load: () => api.get<MessagePreset[]>('/v1/family/message-presets'),
+    save: (texts: string[]) => api.put<MessagePreset[]>('/v1/family/message-presets', { presets: texts.map((text) => ({ text })) }),
+    title: 'Messages kids can send',
+    description:
+      'Kids tap one of these to send it to every parent, even when their device is locked. They can also type their own.',
+    empty: 'No ready-made messages. Kids can still type their own.',
+    placeholder: 'Like: Can you call me?',
+  },
+  reply: {
+    queryKey: 'reply-presets',
+    load: fetchReplyPresets,
+    save: saveReplyPresets,
+    title: 'Quick replies',
+    description:
+      'Your replies to a kid with one tap: the first three show in Waiting for you and in the notification, all of them in the conversation. Every parent shares this list.',
+    empty: 'No quick replies. You can still type your own.',
+    placeholder: 'Like: On my way',
+  },
+} as const;
+
 /**
- * docs/SPEC.md §12 (Q29): messages a kid can send to Mum and Dad with one tap, from the kid UI and the block
- * screen. Kids can also type their own. The whole list is saved at once, in this order.
+ * docs/SPEC.md §12 (Q29) and §12.13 (Q45): ready-made messages, sent with one tap. `kid` is what a kid can send to Mum
+ * and Dad, from the kid UI and the block screen; `reply` is the parents' quick replies to a kid. The whole list is saved
+ * at once, in this order.
  */
-export function PresetsCard() {
+export function PresetsCard({ kind = 'kid' }: { kind?: keyof typeof KINDS }) {
+  const config = KINDS[kind];
   const queryClient = useQueryClient();
-  const presets = useQuery({
-    queryKey: ['message-presets'],
-    queryFn: () => api.get<MessagePreset[]>('/v1/family/message-presets'),
-  });
+  const presets = useQuery({ queryKey: [config.queryKey], queryFn: config.load });
   const [draft, setDraft] = useState<Row[] | null>(null);
   // Errors show after the first Save, not while typing.
   const [tried, setTried] = useState(false);
   const [saved, setSaved] = useState(false);
   const save = useMutation({
-    mutationFn: (rows: Row[]) => api.put<MessagePreset[]>('/v1/family/message-presets', { presets: bodyOf(rows) }),
+    mutationFn: (rows: Row[]) => config.save(bodyOf(rows).map((r) => r.text)),
     onSuccess: (result) => {
-      queryClient.setQueryData(['message-presets'], result);
+      queryClient.setQueryData([config.queryKey], result);
       setDraft(null);
       setTried(false);
       setSaved(true);
@@ -87,17 +111,14 @@ export function PresetsCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Messages kids can send</CardTitle>
-        <CardDescription>
-          Kids tap one of these to send it to every parent, even when their device is locked. They can also type their
-          own.
-        </CardDescription>
+        <CardTitle>{config.title}</CardTitle>
+        <CardDescription>{config.description}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {rows.length === 0 && (
           <div className="flex flex-col items-center gap-2 rounded-xl bg-surface-variant/60 py-8 text-center">
             <MessageSquare className="size-6 text-muted" />
-            <p className="text-sm text-muted">No ready-made messages. Kids can still type their own.</p>
+            <p className="text-sm text-muted">{config.empty}</p>
           </div>
         )}
         {rows.map((row, i) => {
@@ -108,7 +129,7 @@ export function PresetsCard() {
               <div className="min-w-0 flex-1">
                 <Input
                   aria-label={`Message ${i + 1}`}
-                  placeholder="Like: Can you call me?"
+                  placeholder={config.placeholder}
                   value={row.text}
                   maxLength={PRESET_MAX_LENGTH}
                   aria-invalid={error !== undefined || undefined}
