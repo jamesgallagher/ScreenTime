@@ -19,6 +19,7 @@ export const NOTIFICATION_TEXT: Record<NotificationKind, { title: string; detail
   'device.enrolled': { title: 'Device added', detail: 'When a new device is added for a kid.' },
   'device.removed': { title: 'Screen Time removed', detail: 'When Screen Time is taken off a device with the parent code.' },
   'grant.by_other_parent': { title: 'Time changed by another parent', detail: 'When another parent adds or takes away time, or moves bedtime.' },
+  'parent_message': { title: 'Replies from the other parent', detail: "When another parent writes to a kid." },
 };
 
 /** The API's limits (packages/schemas family.ts MessagePresetsPut). */
