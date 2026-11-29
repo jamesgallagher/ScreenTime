@@ -4,8 +4,8 @@
 import { eq } from 'drizzle-orm';
 import { createDb } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrate.js';
-import { families, kids, messagePresets, parents, scheduleVersions } from '../src/db/schema.js';
-import { DEFAULT_MESSAGE_PRESETS, newParentCodeSecret } from '../src/family/secret.js';
+import { families, kids, messagePresets, parents, replyPresets, scheduleVersions } from '../src/db/schema.js';
+import { DEFAULT_MESSAGE_PRESETS, DEFAULT_REPLY_PRESETS, newParentCodeSecret } from '../src/family/secret.js';
 import { defaultWeek } from '../src/kids/schedule.js';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -47,6 +47,9 @@ try {
       await tx
         .insert(messagePresets)
         .values(DEFAULT_MESSAGE_PRESETS.map((text, sort) => ({ familyId: family.id, text, sort })));
+      await tx
+        .insert(replyPresets)
+        .values(DEFAULT_REPLY_PRESETS.map((text, sort) => ({ familyId: family.id, text, sort })));
       console.log(`Seeded family ${family.id} with parent ${email} and kids Alex and Sam.`);
     });
   }
