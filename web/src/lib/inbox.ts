@@ -92,6 +92,13 @@ export function eventView(event: EventItem, timeZone: string, shared = false): E
     }
     case 'kid_message':
       return { text: `Message from ${kid}`, detail: quoted(str(p, 'body') ?? ''), tone: 'message' };
+    case 'parent_message':
+      // docs/SPEC.md §12.13: another parent wrote to a kid.
+      return {
+        text: p.question === true ? `${by ?? 'A parent'} asked ${kid}` : `${by ?? 'A parent'} replied to ${kid}`,
+        detail: quoted(str(p, 'body') ?? ''),
+        tone: 'message',
+      };
     case 'kid_message.seen':
       return { text: `${by ?? 'A parent'} saw ${kid}'s message`, detail: null, tone: 'info' };
     case 'parent_mode.request':
