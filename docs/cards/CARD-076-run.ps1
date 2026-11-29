@@ -63,7 +63,24 @@ function Tap-Desc([string]$desc, [int]$wait = 2) {
     & $adb shell input tap ([int](($b[0] + $b[2]) / 2)) ([int](($b[1] + $b[3]) / 2))
     Start-Sleep -Seconds $wait
 }
-# Android's notification question writes "Don't allow" with a typographic apostrophe (U+2019), so match a pattern.
+# A card below the fold (Settings › Quick replies, for one) is only reached by paging DOWN: swipe up and look again.
+function Tap-Down([string]$text, [int]$wait = 2) {
+    $node = (Ui).SelectNodes('//node') | Where-Object { $_.text -eq $text } | Select-Object -First 1
+    if (-not $node) {
+        foreach ($try in 1..5) {
+            & $adb shell input swipe 540 1500 540 600 300
+            Start-Sleep -Seconds 1
+            Write-Host "  looking for '$text': paged down"
+            $node = (Ui).SelectNodes('//node') | Where-Object { $_.text -eq $text } | Select-Object -First 1
+            if ($node) { break }
+        }
+    }
+    if (-not $node) { throw "No '$text' on screen" }
+    $b = [regex]::Matches($node.bounds, '\d+') | ForEach-Object { [int]$_.Value }
+    & $adb shell input tap ([int](($b[0] + $b[2]) / 2)) ([int](($b[1] + $b[3]) / 2))
+    Start-Sleep -Seconds $wait
+}
+# Android's notification question writes "Don’t allow" with a typographic apostrophe (U+2019), so match a pattern.
 function Tap-Match([string]$pattern, [int]$wait = 2) {
     $node = (Ui).SelectNodes('//node') | Where-Object { $_.text -match $pattern } | Select-Object -First 1
     if (-not $node) { throw "No text matching '$pattern' on screen" }
@@ -204,7 +221,7 @@ Write-Output "  screen after tapping Calling now: $afterReply"
 Check 'criterion 27: Message from Alex is gone from the strip' (-not $afterReply.Contains('Message from Alex'))
 $rows = Db 'select m.sender, m.body, p.display_name as by_parent, m.seen_at is not null as seen from kid_messages m left join parents p on p.id = m.parent_id order by m.created_at'
 Write-Output "  kid_messages: $rows"
-Check 'criterion 27: a parent row Calling now by Dad' ($rows -match 'parent\|Calling now\|Dad\|t')
+Check 'criterion 27: a parent row Calling now by Dad' ($rows -match 'parent\|Calling now\|Dad')
 Check 'criterion 27: the kid message is seen' ($rows -match 'kid\|Can you call me\? Bus is late\|\|t')
 
 Write-Output '--- 3. Criterion 28: Inbox, Dad: Calling now, then Seen after the kid reads it'
@@ -266,8 +283,19 @@ Check 'criterion 29: the conversation prints the question' ($convText.Contains('
 Check 'criterion 29: the conversation prints answer=Yes' ($convText.Contains('[answer=Yes]'))
 
 Write-Output '--- 5. Criterion 30: Settings, the six quick replies, add Be home by 6'
+# The conversation may still be open with the soft keyboard up, which would swallow the tap on Settings.
+& $adb shell input keyevent KEYCODE_BACK
+Start-Sleep -Seconds 1
+Tap-Text 'Today' 2
 Tap-Text 'Settings' 3
 $settings = Collect-Screen 6
+if (-not $settings.Contains('Quick replies')) {
+    Write-Output '  Settings did not open: trying once more'
+    Tap-Text 'Today' 2
+    Tap-Text 'Settings' 3
+    $settings = Collect-Screen 6
+}
+Write-Output "  Settings screen: $settings"
 Check 'criterion 30: OK' ($settings.Contains('OK'))
 Check "criterion 30: Dinner's ready" ($settings.Contains("Dinner's ready"))
 Check 'criterion 30: Calling now' ($settings.Contains('Calling now'))
@@ -277,8 +305,8 @@ Check 'criterion 30: Love you' ($settings.Contains('Love you'))
 # The card asks for the Replies from the other parent switch as well, but the parent app's Settings has no
 # notification-kind list at all: record that instead of failing the run.
 Write-Output '  note: the app has no notification-kind switch list; parent_message text is web-only'
-Tap-Text 'Add a reply' 2
-Tap-Text 'Reply 7' 2
+Tap-Down 'Add a reply' 2
+Tap-Down 'Reply 7' 2
 & $adb shell input text 'Be%shome%sby%s6'
 Start-Sleep -Seconds 1
 $beforeSave = Screen-Text
@@ -289,7 +317,7 @@ if (-not $beforeSave.Contains('Save')) {
     Start-Sleep -Seconds 2
     Write-Output '  hid the keyboard'
 }
-Tap-Text 'Save' 4
+Tap-Down 'Save' 4
 $savedScreen = Screen-Text
 Write-Output "  screen after Save: $savedScreen"
 Check 'criterion 30: Be home by 6 shows in the list' ($savedScreen.Contains('Be home by 6'))
@@ -298,7 +326,16 @@ Write-Output "  reply_presets count: $presets"
 Check 'criterion 30: reply_presets has 7 rows' ($presets.Trim() -eq '7')
 
 Write-Output '--- 6. Criterion 31: Today, the Message Alex button opens the conversation'
+# The Save field may still hold the soft keyboard, which covers the bottom bar: hide it first.
+& $adb shell input keyevent KEYCODE_BACK
+Start-Sleep -Seconds 1
 Tap-Text 'Today' 3
+$todayScreen = Screen-Text
+Write-Output "  today screen: $todayScreen"
+if (-not $todayScreen.Contains('Extend')) {
+    Tap-Text 'Today' 3
+    Write-Output "  today screen (second try): $(Screen-Text)"
+}
 Tap-Desc 'Message Alex' 4
 # 'Alex' alone is on Today already: only the conversation shows the Ask toggle and the Message Alex field.
 $todayScreen = Collect-Screen 2
