@@ -395,6 +395,47 @@
           "presets"
         ]
       },
+      "ReplyPreset": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ]
+      },
+      "ReplyPresetsPut": {
+        "type": "object",
+        "properties": {
+          "presets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "required": [
+                "text"
+              ]
+            },
+            "maxItems": 10
+          }
+        },
+        "required": [
+          "presets"
+        ]
+      },
       "ParentCodeSecret": {
         "type": "object",
         "properties": {
@@ -1317,6 +1358,9 @@
               "startedAt"
             ]
           },
+          "unreadMessages": {
+            "type": "integer"
+          },
           "apps": {
             "type": "object",
             "properties": {
@@ -1384,6 +1428,7 @@
           "parentMode",
           "pendingRequest",
           "activeSos",
+          "unreadMessages",
           "apps"
         ]
       },
@@ -2681,12 +2726,27 @@
           "kidName": {
             "type": "string"
           },
+          "sender": {
+            "$ref": "#/components/schemas/MessageSender"
+          },
+          "byName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "deviceId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "deviceName": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "body": {
             "type": "string"
@@ -2697,6 +2757,22 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "question": {
+            "type": "boolean"
+          },
+          "answerTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -2714,19 +2790,39 @@
               "string",
               "null"
             ]
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
           "id",
           "kidId",
           "kidName",
+          "sender",
+          "byName",
           "deviceId",
           "deviceName",
           "body",
           "presetId",
+          "question",
+          "answerTo",
+          "answer",
           "createdAt",
           "seenAt",
-          "seenByName"
+          "seenByName",
+          "readAt"
+        ]
+      },
+      "MessageSender": {
+        "type": "string",
+        "enum": [
+          "kid",
+          "parent"
         ]
       },
       "KidMessageCreate": {
@@ -2754,6 +2850,32 @@
           "body"
         ]
       },
+      "ParentMessageCreate": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kidId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "question": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kidId",
+          "body"
+        ]
+      },
       "MessagePage": {
         "type": "object",
         "properties": {
@@ -2774,6 +2896,191 @@
         "required": [
           "messages",
           "nextBefore"
+        ]
+      },
+      "ConversationList": {
+        "type": "object",
+        "properties": {
+          "conversations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Conversation"
+            }
+          }
+        },
+        "required": [
+          "conversations"
+        ]
+      },
+      "Conversation": {
+        "type": "object",
+        "properties": {
+          "kidId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kidName": {
+            "type": "string"
+          },
+          "kidKind": {
+            "$ref": "#/components/schemas/KidKind"
+          },
+          "last": {
+            "$ref": "#/components/schemas/KidMessage"
+          },
+          "unseen": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kidId",
+          "kidName",
+          "kidKind",
+          "last",
+          "unseen"
+        ]
+      },
+      "MessagesSeen": {
+        "type": "object",
+        "properties": {
+          "seen": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seen"
+        ]
+      },
+      "DeviceMessagePage": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceMessage"
+            }
+          },
+          "nextBefore": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "messages",
+          "nextBefore"
+        ]
+      },
+      "DeviceMessage": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sender": {
+            "$ref": "#/components/schemas/MessageSender"
+          },
+          "byName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deviceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "question": {
+            "type": "boolean"
+          },
+          "answerTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "seenByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "sender",
+          "byName",
+          "deviceName",
+          "body",
+          "question",
+          "answerTo",
+          "answer",
+          "createdAt",
+          "seenByName",
+          "readAt"
+        ]
+      },
+      "MessagesRead": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "MessageAnswer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "answer": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "answer"
         ]
       },
       "ParentModeSession": {
@@ -3115,6 +3422,12 @@
               "string",
               "null"
             ]
+          },
+          "answerToBody": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3131,7 +3444,8 @@
           "package",
           "label",
           "source",
-          "body"
+          "body",
+          "answerToBody"
         ]
       },
       "DeviceAppsPut": {
@@ -4216,6 +4530,7 @@
           "parent_mode.used",
           "time_request",
           "kid_message",
+          "parent_message",
           "overspend",
           "app.approval",
           "app.installed",
@@ -4244,7 +4559,7 @@
           ]
         },
         "minItems": 1,
-        "maxItems": 14
+        "maxItems": 15
       },
       "EventPage": {
         "type": "object",
@@ -5128,6 +5443,120 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/MessagePreset"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the code or token is wrong or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/family/reply-presets": {
+      "get": {
+        "tags": [
+          "family"
+        ],
+        "summary": "Quick replies parents can send with one tap",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The presets, in order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReplyPreset"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the code or token is wrong or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "family"
+        ],
+        "summary": "Replace the whole quick-reply list",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyPresetsPut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new presets, in order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReplyPreset"
                   }
                 }
               }
@@ -7651,7 +8080,7 @@
           "device"
         ],
         "summary": "Send a message to the parents",
-        "description": "Sending the same `id` again returns the stored message with 200.",
+        "description": "Sending the same `id` again returns the stored message with 200. A kid sends at most 20 messages in 10 minutes over all their devices; the 21st gets 429 `rate_limited`.",
         "security": [
           {
             "deviceAuth": []
@@ -7717,17 +8146,187 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many attempts. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "device"
+        ],
+        "summary": "The conversation as this kid’s device sees it",
+        "description": "Every message of the kid, both directions and from all of the kid’s devices, newest first. A parent’s message has `byName`; a kid’s message has `deviceName`. `limit` defaults to 50. For the next page pass `nextBefore` as `before` (docs/SPEC.md §9.3, §12.13).",
+        "security": [
+          {
+            "deviceAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "before",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of messages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceMessagePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the code or token is wrong or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
     },
     "/v1/messages": {
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "A parent's message to a kid",
+        "description": "A reply or a Yes / No question. Sending the same `id` again returns the stored message with 200. Also marks every unseen kid message of that kid seen (docs/SPEC.md §12.13).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParentMessageCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already stored with this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KidMessage"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Sent to the kid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KidMessage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the code or token is wrong or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with existing data.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "get": {
         "tags": [
           "messages"
         ],
         "summary": "Messages from the kids",
-        "description": "Newest first, archived kids included. `limit` defaults to 50. For the next page pass `nextBefore` as `before`.",
+        "description": "Newest first, archived kids included, both directions. `limit` defaults to 50. For the next page pass `nextBefore` as `before`.",
         "security": [
           {
             "bearerAuth": []
@@ -7808,13 +8407,136 @@
         }
       }
     },
+    "/v1/conversations": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "One row per kid or shared device with messages, newest message first",
+        "description": "Kids and shared devices that are not archived and have at least one message (docs/SPEC.md §12.13).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The conversations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the code or token is wrong or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kids/{kidId}/messages/seen": {
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Mark the kid's unseen messages seen",
+        "description": "Marks every unseen kid message of that kid seen, one `kid_message.seen` event each, first wins. No push is sent (docs/SPEC.md §12.13).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "kidId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many messages were marked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagesSeen"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the code or token is wrong or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/messages/{id}/seen": {
       "post": {
         "tags": [
           "messages"
         ],
         "summary": "Mark a kid message as seen",
-        "description": "The first time, sets `seen_at` and `seen_by` and writes one `kid_message.seen` event. A second call returns the stored message with 200 and no second event. No push is sent.",
+        "description": "Marks every unseen kid message of the message’s kid seen (CARD-062, and from 12.13 all of them), one `kid_message.seen` event each, first wins. A repeat call marks nothing new and returns the stored message. No push is sent.",
         "security": [
           {
             "bearerAuth": []
@@ -7864,6 +8586,152 @@
           },
           "404": {
             "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/device/messages/read": {
+      "post": {
+        "tags": [
+          "device"
+        ],
+        "summary": "Mark parent messages read",
+        "description": "Sets `read_at` the first time only, so reading a message again does not move it. Ids that are not this kid’s, or not a parent’s message, are skipped. Tells the kid’s other devices by WebSocket when anything changed (docs/SPEC.md §9.3, §12.13).",
+        "security": [
+          {
+            "deviceAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessagesRead"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Read."
+          },
+          "401": {
+            "description": "Not signed in, or the code or token is wrong or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/device/messages/{id}/answer": {
+      "post": {
+        "tags": [
+          "device"
+        ],
+        "summary": "Answer a parent’s Yes / No question",
+        "description": "The question is the path `id`; the body `id` is the answer message’s own id. Stores the kid’s \"Yes\" or \"No\" as a kid message answering the question and marks the question read. Not a question of this kid → 404. Already answered → 409 with the stored answer. The same answer `id` again → 200 (docs/SPEC.md §9.3, §12.13).",
+        "security": [
+          {
+            "deviceAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageAnswer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already answered with this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceMessage"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceMessage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the code or token is wrong or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with existing data.",
             "content": {
               "application/json": {
                 "schema": {

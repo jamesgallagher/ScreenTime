@@ -162,6 +162,26 @@ class ApiClient(
     }
 
     /**
+     * Quick replies parents can send with one tap.
+     *
+     * `GET /v1/family/reply-presets`
+     */
+    suspend fun getFamilyReplyPresets(): List<ReplyPreset> {
+        return call(HttpMethod.Get, "/v1/family/reply-presets", auth = true).body()
+    }
+
+    /**
+     * Replace the whole quick-reply list.
+     *
+     * `PUT /v1/family/reply-presets`
+     */
+    suspend fun putFamilyReplyPresets(
+        body: ReplyPresetsPut,
+    ): List<ReplyPreset> {
+        return call(HttpMethod.Put, "/v1/family/reply-presets", auth = true, body = body, bodyType = typeInfo<ReplyPresetsPut>()).body()
+    }
+
+    /**
      * Secret for offline parent-mode codes.
      *
      * `GET /v1/family/parent-code`
@@ -550,6 +570,29 @@ class ApiClient(
     }
 
     /**
+     * The conversation as this kid’s device sees it.
+     *
+     * `GET /v1/device/messages`
+     */
+    suspend fun getDeviceMessages(
+        before: String? = null,
+        limit: Int? = null,
+    ): DeviceMessagePage {
+        return call(HttpMethod.Get, "/v1/device/messages", auth = true, query = listOf("before" to before, "limit" to limit)).body()
+    }
+
+    /**
+     * A parent's message to a kid.
+     *
+     * `POST /v1/messages`
+     */
+    suspend fun postMessages(
+        body: ParentMessageCreate,
+    ): KidMessage {
+        return call(HttpMethod.Post, "/v1/messages", auth = true, body = body, bodyType = typeInfo<ParentMessageCreate>()).body()
+    }
+
+    /**
      * Messages from the kids.
      *
      * `GET /v1/messages`
@@ -563,6 +606,26 @@ class ApiClient(
     }
 
     /**
+     * One row per kid or shared device with messages, newest message first.
+     *
+     * `GET /v1/conversations`
+     */
+    suspend fun getConversations(): ConversationList {
+        return call(HttpMethod.Get, "/v1/conversations", auth = true).body()
+    }
+
+    /**
+     * Mark the kid's unseen messages seen.
+     *
+     * `POST /v1/kids/{kidId}/messages/seen`
+     */
+    suspend fun postKidsMessagesSeen(
+        kidId: String,
+    ): MessagesSeen {
+        return call(HttpMethod.Post, "/v1/kids/${segment(kidId)}/messages/seen", auth = true).body()
+    }
+
+    /**
      * Mark a kid message as seen.
      *
      * `POST /v1/messages/{id}/seen`
@@ -571,6 +634,29 @@ class ApiClient(
         id: String,
     ): KidMessage {
         return call(HttpMethod.Post, "/v1/messages/${segment(id)}/seen", auth = true).body()
+    }
+
+    /**
+     * Mark parent messages read.
+     *
+     * `POST /v1/device/messages/read`
+     */
+    suspend fun postDeviceMessagesRead(
+        body: MessagesRead,
+    ) {
+        call(HttpMethod.Post, "/v1/device/messages/read", auth = true, body = body, bodyType = typeInfo<MessagesRead>())
+    }
+
+    /**
+     * Answer a parent’s Yes / No question.
+     *
+     * `POST /v1/device/messages/{id}/answer`
+     */
+    suspend fun postDeviceMessagesAnswer(
+        id: String,
+        body: MessageAnswer,
+    ): DeviceMessage {
+        return call(HttpMethod.Post, "/v1/device/messages/${segment(id)}/answer", auth = true, body = body, bodyType = typeInfo<MessageAnswer>()).body()
     }
 
     /**
