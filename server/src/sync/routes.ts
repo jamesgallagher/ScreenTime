@@ -26,6 +26,7 @@ import {
   families,
   grants,
   kidContacts,
+  kidMessages,
   kids,
   messagePresets,
   parentModeSessions,
@@ -172,6 +173,11 @@ export function registerSyncRoutes(app: Router, deps: AppDeps) {
         .where(and(eq(sosIncidents.kidId, kidId), isNull(sosIncidents.endedAt), gt(sosIncidents.autoStopAt, sql`now()`)))
         .orderBy(desc(sosIncidents.startedAt))
         .limit(1);
+      // Parent messages the kid has not read yet (docs/SPEC.md §12.13). In content, so the version changes with it.
+      const [unread] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(kidMessages)
+        .where(and(eq(kidMessages.kidId, kidId), eq(kidMessages.sender, 'parent'), isNull(kidMessages.readAt)));
 
       // Apps are Android only (docs/SPEC.md §12.4).
       const rules =
@@ -251,6 +257,7 @@ export function registerSyncRoutes(app: Router, deps: AppDeps) {
             : { active: false, endsAt: null, byName: null },
           pendingRequest: pending ? { id: pending.id, minutes: pending.minutes, createdAt: pending.createdAt.toISOString() } : null,
           activeSos: sos ? { id: sos.id, startedAt: sos.startedAt.toISOString() } : null,
+          unreadMessages: unread?.count ?? 0,
           apps: {
             newAppApproval: device.platform === 'android' && kid.newAppApproval,
             rules: rules.map((r) => ({ package: r.package, mode: r.mode as AppRuleMode, dailyMinutes: r.dailyMinutes })),
