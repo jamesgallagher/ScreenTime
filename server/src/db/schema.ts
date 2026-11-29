@@ -368,6 +368,8 @@ export const kidMessages = pgTable(
       sql`(${t.sender} = 'parent' and ${t.parentId} is not null and ${t.deviceId} is null and ${t.question} is not null) or (${t.sender} = 'kid' and ${t.deviceId} is not null and ${t.parentId} is null)`,
     ),
     uniqueIndex('kid_messages_answer_to_unique').on(t.answerTo),
+    // One kid's conversation, newest first: the conversation list, the device's page and the rate limit.
+    index('kid_messages_kid_created_idx').on(t.kidId, t.createdAt.desc(), t.id.desc()),
   ],
 );
 
