@@ -46,6 +46,7 @@ fun waitingFrom(item: WaitingItem): Waiting? = when (item.kind) {
             at = item.at,
             eventId = item.eventId,
             kidId = item.kidId,
+            answerToBody = item.answerToBody,
         )
     }
     else -> null

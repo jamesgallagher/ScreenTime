@@ -45,6 +45,21 @@ public sealed class ApiClient(HttpClient http, Func<string?> token) : ApiClientB
     public Task<KidMessage> PostDeviceMessagesAsync(KidMessageCreate body, CancellationToken cancellationToken = default) =>
         SendAsync(HttpMethod.Post, "v1/device/messages", auth: true, body, ApiJsonContext.Default.KidMessageCreate, ApiJsonContext.Default.KidMessage, cancellationToken);
 
+    /// <summary>The conversation as this kid’s device sees it.</summary>
+    /// <remarks><c>GET /v1/device/messages</c></remarks>
+    public Task<DeviceMessagePage> GetDeviceMessagesAsync(CancellationToken cancellationToken = default) =>
+        SendAsync(HttpMethod.Get, "v1/device/messages", auth: true, ApiJsonContext.Default.DeviceMessagePage, cancellationToken);
+
+    /// <summary>Mark parent messages read.</summary>
+    /// <remarks><c>POST /v1/device/messages/read</c></remarks>
+    public Task PostDeviceMessagesReadAsync(MessagesRead body, CancellationToken cancellationToken = default) =>
+        SendAsync(HttpMethod.Post, "v1/device/messages/read", auth: true, body, ApiJsonContext.Default.MessagesRead, cancellationToken);
+
+    /// <summary>Answer a parent’s Yes / No question.</summary>
+    /// <remarks><c>POST /v1/device/messages/{id}/answer</c></remarks>
+    public Task<DeviceMessage> PostDeviceMessagesAnswerAsync(string id, MessageAnswer body, CancellationToken cancellationToken = default) =>
+        SendAsync(HttpMethod.Post, $"v1/device/messages/{Uri.EscapeDataString(id)}/answer", auth: true, body, ApiJsonContext.Default.MessageAnswer, ApiJsonContext.Default.DeviceMessage, cancellationToken);
+
     /// <summary>"I'm the parent": ask the parents to approve parent mode.</summary>
     /// <remarks><c>POST /v1/device/parent-mode-requests</c></remarks>
     public Task<ParentModeSession> PostDeviceParentModeRequestsAsync(ParentModeRequestCreate body, CancellationToken cancellationToken = default) =>

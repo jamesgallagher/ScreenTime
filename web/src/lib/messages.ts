@@ -2,52 +2,30 @@
  * Messages both ways (docs/SPEC.md §12.13, Q45): one conversation per kid or shared device, shared by every parent.
  * Kids write from any of their devices, locked or not; parents reply, start a message or ask a Yes / No question.
  */
-import type { EventPage, Kid, KidKind, KidMessage, MessagePreset } from '@screentime/schemas';
+import type {
+  Conversation as SchemaConversation,
+  ConversationList,
+  EventPage,
+  KidMessage,
+  MessagePage,
+  MessageSender as SchemaMessageSender,
+  MessagesSeen,
+  ParentMessageCreate,
+  ReplyPreset,
+  ReplyPresetsPut,
+} from '@screentime/schemas';
 import { api } from '@/lib/auth';
 import { formatTimeOfDay } from '@/lib/format';
 
-// ---- The seam: the Message and Conversation types and the routes of §9 (GET /v1/conversations, GET and POST
-// /v1/messages, POST /v1/kids/{kidId}/messages/seen, GET / PUT /v1/family/reply-presets). Until the server has them,
-// a fake answers: it reads the family's real kids and their real messages, keeps what a parent sends in memory
-// (nothing is written to the server) and adds a short example conversation for the first kid. The card moves the
-// types to @screentime/schemas and swaps every fake function for its call. ----
+// ---- The seam: the types come from @screentime/schemas, and each function calls its route of §9
+// (GET /v1/conversations, GET and POST /v1/messages, POST /v1/kids/{kidId}/messages/seen,
+// GET / PUT /v1/family/reply-presets). ----
 
-export type MessageSender = 'kid' | 'parent';
+export type MessageSender = SchemaMessageSender;
 
-export interface Message {
-  id: string;
-  kidId: string;
-  kidName: string;
-  sender: MessageSender;
-  /** The kid's device; null for a parent's message. */
-  deviceId: string | null;
-  deviceName: string | null;
-  /** The parent who wrote it; null for a kid's message. */
-  byName: string | null;
-  body: string;
-  presetId: string | null;
-  /** A parent's Yes / No question. */
-  question: boolean;
-  /** The question a kid's message answers ("Yes" or "No"). */
-  answerTo: string | null;
-  /** On a question: the kid's answer ("Yes" or "No"), or null while open. */
-  answer: string | null;
-  createdAt: string;
-  /** A kid message: when a parent saw it. */
-  seenAt: string | null;
-  seenByName: string | null;
-  /** A parent message: when one of the kid's devices showed it. */
-  readAt: string | null;
-}
+export type Message = KidMessage;
 
-export interface Conversation {
-  kidId: string;
-  kidName: string;
-  kidKind: KidKind;
-  last: Message;
-  /** The kid's messages no parent has seen yet. */
-  unseen: number;
-}
+export type Conversation = SchemaConversation;
 
 export interface MessageSend {
   id: string;
@@ -71,20 +49,20 @@ export interface ConversationView {
 
 /** GET /v1/conversations. */
 export async function fetchConversations(): Promise<Conversation[]> {
-  const store = await fakeStore();
-  return fakeConversations(store);
+  const list = await api.get<ConversationList>('/v1/conversations');
+  return list.conversations;
 }
 
 /** GET /v1/messages?kidId=, oldest first, plus the kid's grants since the oldest message. */
 export async function fetchConversation(kidId: string): Promise<ConversationView> {
-  const store = await fakeStore();
-  const messages = store.messages.filter((m) => m.kidId === kidId).sort(byTime);
+  const page = await api.get<MessagePage>(`/v1/messages?kidId=${kidId}&limit=100`);
+  const messages = [...page.messages].sort(byTime);
   const oldest = messages[0]?.createdAt;
   const notes: ConversationNote[] = [];
   if (oldest) {
     try {
-      const page = await api.get<EventPage>(`/v1/events?kidId=${kidId}&kind=grant.added&limit=50`);
-      for (const e of page.events) {
+      const events = await api.get<EventPage>(`/v1/events?kidId=${kidId}&kind=grant.added&limit=50`);
+      for (const e of events.events) {
         if (e.at < oldest) continue;
         notes.push({ id: e.id, at: e.at, text: grantText(e.payload) });
       }
@@ -97,186 +75,33 @@ export async function fetchConversation(kidId: string): Promise<ConversationView
 
 /** POST /v1/messages. Also marks the kid's unseen messages seen. */
 export async function sendMessage(send: MessageSend): Promise<Message> {
-  const store = await fakeStore();
-  const kid = store.kids.find((k) => k.id === send.kidId);
-  const message: Message = {
+  const body: ParentMessageCreate = {
     id: send.id,
     kidId: send.kidId,
-    kidName: kid?.name ?? 'Kid',
-    sender: 'parent',
-    deviceId: null,
-    deviceName: null,
-    byName: store.me,
     body: send.body.trim(),
-    presetId: null,
     question: send.question,
-    answerTo: null,
-    answer: null,
-    createdAt: new Date().toISOString(),
-    seenAt: null,
-    seenByName: null,
-    readAt: null,
   };
-  store.messages.push(message);
-  markSeenIn(store, send.kidId);
-  return message;
+  return api.post<Message>('/v1/messages', body);
 }
 
 /** POST /v1/kids/{kidId}/messages/seen: every unseen message of the kid, for the whole family. */
 export async function markKidSeen(kidId: string): Promise<number> {
-  const store = await fakeStore();
-  return markSeenIn(store, kidId);
+  const seen = await api.post<MessagesSeen>(`/v1/kids/${kidId}/messages/seen`);
+  return seen.seen;
 }
 
 /** GET /v1/family/reply-presets. */
-export async function fetchReplyPresets(): Promise<MessagePreset[]> {
-  const store = await fakeStore();
-  return store.replyPresets.map((p) => ({ ...p }));
+export async function fetchReplyPresets(): Promise<ReplyPreset[]> {
+  return api.get<ReplyPreset[]>('/v1/family/reply-presets');
 }
 
 /** PUT /v1/family/reply-presets: the whole list, in order. */
-export async function saveReplyPresets(texts: string[]): Promise<MessagePreset[]> {
-  const store = await fakeStore();
-  store.replyPresets = texts.map((text) => ({ id: crypto.randomUUID(), text: text.trim() }));
-  return store.replyPresets.map((p) => ({ ...p }));
+export async function saveReplyPresets(texts: string[]): Promise<ReplyPreset[]> {
+  const put: ReplyPresetsPut = { presets: texts.map((text) => ({ text })) };
+  return api.put<ReplyPreset[]>('/v1/family/reply-presets', put);
 }
 
-// ---- The fake (removed by the card). ----
-
-interface FakeStore {
-  me: string;
-  kids: Kid[];
-  messages: Message[];
-  replyPresets: MessagePreset[];
-}
-
-let store: Promise<FakeStore> | null = null;
-/** The signed-in parent's name, which the server will set as `byName` itself. */
-let fakeMe = 'You';
-api.onAuthChange((auth) => {
-  fakeMe = auth?.me.parent?.displayName ?? 'You';
-});
-
-/** For tests: forget the fake's memory. */
-export function resetFakeMessages(): void {
-  store = null;
-}
-
-function fakeStore(): Promise<FakeStore> {
-  store ??= buildStore().catch((err: unknown) => {
-    store = null;
-    throw err;
-  });
-  return store;
-}
-
-async function buildStore(): Promise<FakeStore> {
-  const [kids, page] = await Promise.all([
-    api.get<Kid[]>('/v1/kids'),
-    api.get<{ messages: KidMessage[] }>('/v1/messages?limit=100').catch(() => ({ messages: [] as KidMessage[] })),
-  ]);
-  const me = fakeMe;
-  const real: Message[] = page.messages.map((m) => ({
-    ...m,
-    sender: 'kid',
-    byName: null,
-    question: false,
-    answerTo: null,
-    answer: null,
-    readAt: null,
-  }));
-  return {
-    me,
-    kids,
-    messages: [...exampleMessages(kids, me), ...real],
-    replyPresets: DEFAULT_REPLY_PRESETS.map((text) => ({ id: crypto.randomUUID(), text })),
-  };
-}
-
-/** A short conversation for the first kid, an hour ago, so the page has something to show. */
-function exampleMessages(kids: Kid[], me: string): Message[] {
-  const kid = kids.find((k) => k.kind !== 'shared') ?? kids[0];
-  if (!kid) return [];
-  const other = me === 'Mum' ? 'Dad' : 'Mum';
-  const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
-  const base = {
-    kidId: kid.id,
-    kidName: kid.name,
-    presetId: null,
-    question: false,
-    answerTo: null,
-    answer: null,
-    seenAt: null,
-    seenByName: null,
-    readAt: null,
-  };
-  const kidSays = (id: string, minutesAgo: number, body: string, seen: string | null): Message => ({
-    ...base,
-    id,
-    sender: 'kid',
-    deviceId: null,
-    deviceName: 'Phone',
-    byName: null,
-    body,
-    createdAt: at(minutesAgo),
-    seenAt: seen ? at(minutesAgo - 1) : null,
-    seenByName: seen,
-  });
-  const parentSays = (id: string, minutesAgo: number, by: string, body: string, extra: Partial<Message> = {}): Message => ({
-    ...base,
-    id,
-    sender: 'parent',
-    deviceId: null,
-    deviceName: null,
-    byName: by,
-    body,
-    createdAt: at(minutesAgo),
-    readAt: at(minutesAgo - 1),
-    ...extra,
-  });
-  return [
-    kidSays('00000000-0000-4000-8000-00000000a001', 70, 'Can I have more time?', other),
-    parentSays('00000000-0000-4000-8000-00000000a002', 68, other, 'Homework first, then yes'),
-    parentSays('00000000-0000-4000-8000-00000000a003', 40, me, 'Did you put the bins out?', { question: true, answer: 'Yes' }),
-    {
-      ...kidSays('00000000-0000-4000-8000-00000000a004', 38, 'Yes', me),
-      answerTo: '00000000-0000-4000-8000-00000000a003',
-    },
-    kidSays('00000000-0000-4000-8000-00000000a005', 6, 'Can you call me? Bus is late', null),
-  ];
-}
-
-function markSeenIn(s: FakeStore, kidId: string): number {
-  const now = new Date().toISOString();
-  let count = 0;
-  for (const m of s.messages) {
-    if (m.kidId === kidId && m.sender === 'kid' && m.seenAt === null) {
-      m.seenAt = now;
-      m.seenByName = s.me;
-      count++;
-    }
-  }
-  return count;
-}
-
-function fakeConversations(s: FakeStore): Conversation[] {
-  const list: Conversation[] = [];
-  for (const kid of s.kids) {
-    const mine = s.messages.filter((m) => m.kidId === kid.id).sort(byTime);
-    const last = mine.at(-1);
-    if (!last) continue;
-    list.push({
-      kidId: kid.id,
-      kidName: kid.name,
-      kidKind: kid.kind,
-      last: { ...last },
-      unseen: mine.filter((m) => m.sender === 'kid' && m.seenAt === null).length,
-    });
-  }
-  return sortConversations(list);
-}
-
-// ---- Pure helpers, kept when the fake goes. ----
+// ---- Pure helpers. ----
 
 export type InboxTab = 'messages' | 'history';
 

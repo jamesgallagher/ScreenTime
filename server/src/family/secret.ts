@@ -32,3 +32,13 @@ export const DEFAULT_MESSAGE_PRESETS = [
   "I'm on my way home",
   'I need help with homework',
 ];
+
+/** The quick replies every new family starts with, in order (docs/SPEC.md §6.1 reply_presets, §12.13). */
+export const DEFAULT_REPLY_PRESETS = [
+  'OK',
+  'Calling now',
+  'On my way',
+  "Dinner's ready",
+  'Time to wrap up',
+  'Love you',
+];

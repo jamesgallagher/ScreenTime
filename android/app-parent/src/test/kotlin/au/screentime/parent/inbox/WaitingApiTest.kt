@@ -44,6 +44,7 @@ class WaitingApiTest {
             label = null,
             source = null,
             body = null,
+            answerToBody = null,
         )
         val w = waitingFrom(item) as Waiting.Time
         assertEquals("r1", w.request.id)
@@ -67,6 +68,7 @@ class WaitingApiTest {
             label = null,
             source = null,
             body = null,
+            answerToBody = null,
         )
         assertNull(waitingFrom(item))
     }
@@ -88,6 +90,7 @@ class WaitingApiTest {
             label = null,
             source = null,
             body = null,
+            answerToBody = null,
         )
         val w = waitingFrom(item) as Waiting.ParentMode
         assertEquals("pm1", w.requestId)
@@ -112,6 +115,7 @@ class WaitingApiTest {
             label = "Example Game",
             source = "play",
             body = null,
+            answerToBody = null,
         )
         val w = waitingFrom(item) as Waiting.NewApp
         assertEquals("k1", w.kidId)
@@ -138,6 +142,7 @@ class WaitingApiTest {
             label = null,
             source = null,
             body = "Can you pick me up at 5?",
+            answerToBody = null,
         )
         val w = waitingFrom(item) as Waiting.Message
         assertEquals("m1", w.messageId)
@@ -188,6 +193,7 @@ class WaitingApiTest {
             label = null,
             source = null,
             body = null,
+            answerToBody = null,
         )
         assertNull(waitingFrom(item))
     }

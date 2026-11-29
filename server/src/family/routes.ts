@@ -9,12 +9,14 @@ import {
   ParentCodeSecret,
   ParentCreate,
   ParentPatch,
+  ReplyPreset,
+  ReplyPresetsPut,
 } from '@screentime/schemas';
 import type { AppDeps } from '../app.js';
 import { requireFamilyParent } from '../auth/guards.js';
 import { isUniqueViolation } from '../db/errors.js';
 import { withFamily } from '../db/family.js';
-import { families, messagePresets, parentSessions, parents } from '../db/schema.js';
+import { families, messagePresets, parentSessions, parents, replyPresets } from '../db/schema.js';
 import { ApiError } from '../errors.js';
 import { stateChanged } from '../notify/dispatch.js';
 import { bearer, errorResponses, jsonBody, jsonResponse } from '../openapi.js';
@@ -114,6 +116,25 @@ const putPresetsRoute = createRoute({
   security: bearer,
   request: { body: jsonBody(MessagePresetsPut) },
   responses: { 200: jsonResponse('The new presets, in order.', z.array(MessagePreset)), ...errorResponses(401, 403, 422) },
+});
+
+const getReplyPresetsRoute = createRoute({
+  method: 'get',
+  path: '/v1/family/reply-presets',
+  tags: ['family'],
+  summary: 'Quick replies parents can send with one tap',
+  security: bearer,
+  responses: { 200: jsonResponse('The presets, in order.', z.array(ReplyPreset)), ...errorResponses(401, 403) },
+});
+
+const putReplyPresetsRoute = createRoute({
+  method: 'put',
+  path: '/v1/family/reply-presets',
+  tags: ['family'],
+  summary: 'Replace the whole quick-reply list',
+  security: bearer,
+  request: { body: jsonBody(ReplyPresetsPut) },
+  responses: { 200: jsonResponse('The new presets, in order.', z.array(ReplyPreset)), ...errorResponses(401, 403, 422) },
 });
 
 const getParentCodeRoute = createRoute({
@@ -262,6 +283,30 @@ export function registerFamilyRoutes(app: Router, deps: AppDeps) {
     });
     rows.sort((a, b) => a.sort - b.sort);
     await stateChanged(deps, familyId, {});
+    return c.json(rows.map(({ id, text }) => ({ id, text })), 200);
+  });
+
+  app.openapi(getReplyPresetsRoute, async (c) => {
+    const { familyId } = await caller(c);
+    const rows = await withFamily(db, familyId, (tx) =>
+      tx.select().from(replyPresets).orderBy(asc(replyPresets.sort), asc(replyPresets.id)),
+    );
+    return c.json(rows.map(({ id, text }) => ({ id, text })), 200);
+  });
+
+  app.openapi(putReplyPresetsRoute, async (c) => {
+    const { familyId } = await caller(c);
+    const { presets } = c.req.valid('json');
+    const rows = await withFamily(db, familyId, async (tx) => {
+      await tx.delete(replyPresets).where(eq(replyPresets.familyId, familyId));
+      if (presets.length === 0) return [];
+      return tx
+        .insert(replyPresets)
+        .values(presets.map((p, sort) => ({ familyId, text: p.text, sort })))
+        .returning();
+    });
+    rows.sort((a, b) => a.sort - b.sort);
+    // Parents' quick replies are never sent to devices, so no stateChanged here.
     return c.json(rows.map(({ id, text }) => ({ id, text })), 200);
   });
 

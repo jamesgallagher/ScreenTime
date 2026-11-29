@@ -159,6 +159,7 @@ public sealed record DeviceState(
     [property: JsonPropertyName("parentMode")] DeviceStateParentMode ParentMode,
     [property: JsonPropertyName("pendingRequest")] DeviceStatePendingRequest? PendingRequest,
     [property: JsonPropertyName("activeSos")] DeviceStateActiveSos? ActiveSos,
+    [property: JsonPropertyName("unreadMessages")] int UnreadMessages,
     [property: JsonPropertyName("apps")] DeviceStateApps Apps,
     [property: JsonPropertyName("games"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<StateGame>? Games = null,
     [property: JsonPropertyName("appUpdate"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StateAppUpdate? AppUpdate = null);
@@ -304,18 +305,62 @@ public sealed record KidMessage(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("kidId")] string KidId,
     [property: JsonPropertyName("kidName")] string KidName,
-    [property: JsonPropertyName("deviceId")] string DeviceId,
-    [property: JsonPropertyName("deviceName")] string DeviceName,
+    [property: JsonPropertyName("sender")] MessageSender Sender,
+    [property: JsonPropertyName("byName")] string? ByName,
+    [property: JsonPropertyName("deviceId")] string? DeviceId,
+    [property: JsonPropertyName("deviceName")] string? DeviceName,
     [property: JsonPropertyName("body")] string Body,
     [property: JsonPropertyName("presetId")] string? PresetId,
+    [property: JsonPropertyName("question")] bool Question,
+    [property: JsonPropertyName("answerTo")] string? AnswerTo,
+    [property: JsonPropertyName("answer")] string? Answer,
     [property: JsonPropertyName("createdAt")] string CreatedAt,
     [property: JsonPropertyName("seenAt")] string? SeenAt,
-    [property: JsonPropertyName("seenByName")] string? SeenByName);
+    [property: JsonPropertyName("seenByName")] string? SeenByName,
+    [property: JsonPropertyName("readAt")] string? ReadAt);
+
+[JsonConverter(typeof(JsonStringEnumConverter<MessageSender>))]
+public enum MessageSender
+{
+    [JsonStringEnumMemberName("kid")] Kid,
+    [JsonStringEnumMemberName("parent")] Parent,
+}
 
 public sealed record KidMessageCreate(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("body")] string Body,
     [property: JsonPropertyName("presetId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PresetId = null);
+
+public sealed record DeviceMessagePage(
+    [property: JsonPropertyName("messages")] IReadOnlyList<DeviceMessage> Messages,
+    [property: JsonPropertyName("nextBefore")] string? NextBefore);
+
+public sealed record DeviceMessage(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("sender")] MessageSender Sender,
+    [property: JsonPropertyName("byName")] string? ByName,
+    [property: JsonPropertyName("deviceName")] string? DeviceName,
+    [property: JsonPropertyName("body")] string Body,
+    [property: JsonPropertyName("question")] bool Question,
+    [property: JsonPropertyName("answerTo")] string? AnswerTo,
+    [property: JsonPropertyName("answer")] string? Answer,
+    [property: JsonPropertyName("createdAt")] string CreatedAt,
+    [property: JsonPropertyName("seenByName")] string? SeenByName,
+    [property: JsonPropertyName("readAt")] string? ReadAt);
+
+public sealed record MessagesRead(
+    [property: JsonPropertyName("ids")] IReadOnlyList<string> Ids);
+
+public sealed record MessageAnswer(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("answer")] MessageAnswerAnswer Answer);
+
+[JsonConverter(typeof(JsonStringEnumConverter<MessageAnswerAnswer>))]
+public enum MessageAnswerAnswer
+{
+    [JsonStringEnumMemberName("yes")] Yes,
+    [JsonStringEnumMemberName("no")] No,
+}
 
 public sealed record ParentModeSession(
     [property: JsonPropertyName("id")] string Id,
@@ -580,7 +625,13 @@ public sealed record PushTokenPut(
 [JsonSerializable(typeof(TimeRequestStatus))]
 [JsonSerializable(typeof(TimeRequestCreate))]
 [JsonSerializable(typeof(KidMessage))]
+[JsonSerializable(typeof(MessageSender))]
 [JsonSerializable(typeof(KidMessageCreate))]
+[JsonSerializable(typeof(DeviceMessagePage))]
+[JsonSerializable(typeof(DeviceMessage))]
+[JsonSerializable(typeof(MessagesRead))]
+[JsonSerializable(typeof(MessageAnswer))]
+[JsonSerializable(typeof(MessageAnswerAnswer))]
 [JsonSerializable(typeof(ParentModeSession))]
 [JsonSerializable(typeof(ParentModeSessionMethod))]
 [JsonSerializable(typeof(ParentModeStatus))]

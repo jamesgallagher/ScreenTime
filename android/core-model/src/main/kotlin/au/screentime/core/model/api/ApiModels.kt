@@ -155,6 +155,22 @@ data class MessagePresetsPutPresetsItem(
 )
 
 @Serializable
+data class ReplyPreset(
+    val id: String,
+    val text: String,
+)
+
+@Serializable
+data class ReplyPresetsPut(
+    val presets: List<ReplyPresetsPutPresetsItem>,
+)
+
+@Serializable
+data class ReplyPresetsPutPresetsItem(
+    val text: String,
+)
+
+@Serializable
 data class ParentCodeSecret(
     val secret: String,
 )
@@ -419,6 +435,7 @@ data class DeviceState(
     val parentMode: DeviceStateParentMode,
     val pendingRequest: DeviceStatePendingRequest?,
     val activeSos: DeviceStateActiveSos?,
+    val unreadMessages: Int,
     val apps: DeviceStateApps,
     val games: List<StateGame>? = null,
     val appUpdate: Opt<StateAppUpdate> = Opt.Absent,
@@ -908,14 +925,26 @@ data class KidMessage(
     val id: String,
     val kidId: String,
     val kidName: String,
-    val deviceId: String,
-    val deviceName: String,
+    val sender: MessageSender,
+    val byName: String?,
+    val deviceId: String?,
+    val deviceName: String?,
     val body: String,
     val presetId: String?,
+    val question: Boolean,
+    val answerTo: String?,
+    val answer: String?,
     val createdAt: String,
     val seenAt: String?,
     val seenByName: String?,
+    val readAt: String?,
 )
+
+@Serializable
+enum class MessageSender(override val wire: String) : ApiEnum {
+    @SerialName("kid") KID("kid"),
+    @SerialName("parent") PARENT("parent");
+}
 
 @Serializable
 data class KidMessageCreate(
@@ -925,10 +954,75 @@ data class KidMessageCreate(
 )
 
 @Serializable
+data class ParentMessageCreate(
+    val id: String,
+    val kidId: String,
+    val body: String,
+    val question: Boolean? = null,
+)
+
+@Serializable
 data class MessagePage(
     val messages: List<KidMessage>,
     val nextBefore: String?,
 )
+
+@Serializable
+data class ConversationList(
+    val conversations: List<Conversation>,
+)
+
+@Serializable
+data class Conversation(
+    val kidId: String,
+    val kidName: String,
+    val kidKind: KidKind,
+    val last: KidMessage,
+    val unseen: Int,
+)
+
+@Serializable
+data class MessagesSeen(
+    val seen: Int,
+)
+
+@Serializable
+data class DeviceMessagePage(
+    val messages: List<DeviceMessage>,
+    val nextBefore: String?,
+)
+
+@Serializable
+data class DeviceMessage(
+    val id: String,
+    val sender: MessageSender,
+    val byName: String?,
+    val deviceName: String?,
+    val body: String,
+    val question: Boolean,
+    val answerTo: String?,
+    val answer: String?,
+    val createdAt: String,
+    val seenByName: String?,
+    val readAt: String?,
+)
+
+@Serializable
+data class MessagesRead(
+    val ids: List<String>,
+)
+
+@Serializable
+data class MessageAnswer(
+    val id: String,
+    val answer: MessageAnswerAnswer,
+)
+
+@Serializable
+enum class MessageAnswerAnswer(override val wire: String) : ApiEnum {
+    @SerialName("yes") YES("yes"),
+    @SerialName("no") NO("no");
+}
 
 @Serializable
 data class ParentModeSession(
@@ -1024,6 +1118,7 @@ data class WaitingItem(
     val label: String?,
     val source: String?,
     val body: String?,
+    val answerToBody: String?,
 )
 
 @Serializable
@@ -1403,6 +1498,7 @@ enum class NotificationKind(override val wire: String) : ApiEnum {
     @SerialName("parent_mode.used") PARENT_MODE_USED("parent_mode.used"),
     @SerialName("time_request") TIME_REQUEST("time_request"),
     @SerialName("kid_message") KID_MESSAGE("kid_message"),
+    @SerialName("parent_message") PARENT_MESSAGE("parent_message"),
     @SerialName("overspend") OVERSPEND("overspend"),
     @SerialName("app.approval") APP_APPROVAL("app.approval"),
     @SerialName("app.installed") APP_INSTALLED("app.installed"),

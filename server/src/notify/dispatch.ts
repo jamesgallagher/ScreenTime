@@ -55,10 +55,16 @@ async function sendAndForgetDead(db: Db, pusher: Pusher, familyId: string, messa
 /**
  * Pushes committed events to the parents' Android apps (docs/SPEC.md §13). Call it after the transaction
  * that wrote the events has committed. Every signed-in parent app with a push token gets each event,
- * except kinds the parent turned off (essential kinds cannot be), and except their own time changes.
+ * except kinds the parent turned off (essential kinds cannot be), except their own time changes, and
+ * except the parent in `options.excludeParentId` (for example the one who wrote a parent message, 12.13).
  * A push that fails is logged and dropped: the event is in the history either way.
  */
-export async function notifyParents(deps: AppDeps, familyId: string, eventIds: string[]) {
+export async function notifyParents(
+  deps: AppDeps,
+  familyId: string,
+  eventIds: string[],
+  options?: { excludeParentId?: string },
+) {
   const { db, pusher } = deps;
   if (!pusher || eventIds.length === 0) return;
   try {
@@ -95,6 +101,7 @@ export async function notifyParents(deps: AppDeps, familyId: string, eventIds: s
         const msg: Envelope = { v: 1, type: kind, at: item.at, data: item };
         for (const session of sessions) {
           if (!session.token || session.parentId === author) continue;
+          if (session.parentId === options?.excludeParentId) continue;
           if (!essential && muted.some((m) => m.parentId === session.parentId && m.kind === kind)) continue;
           out.push({ token: session.token, msg, high: essential });
         }

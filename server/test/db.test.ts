@@ -1,9 +1,13 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../src/db/client.js';
 import { withFamily } from '../src/db/family.js';
 import { runMigrations } from '../src/db/migrate.js';
-import { families, kids, otpCodes } from '../src/db/schema.js';
+import { devices, families, kidMessages, kids, otpCodes, parents } from '../src/db/schema.js';
+import type { Mailer } from '../src/mailer.js';
+import { client, resetDatabase, testConfig, tokenFor } from './helpers.js';
 
 // Needs a throwaway PostgreSQL database: this test DELETES everything in it.
 // CI sets TEST_DATABASE_URL; locally see deploy/README.md.
@@ -52,6 +56,7 @@ describe.skipIf(!url)('database', () => {
       'parent_mode_sessions',
       'parent_sessions',
       'parents',
+      'reply_presets',
       'schedule_versions',
       'searches',
       'site_classes',
@@ -186,5 +191,163 @@ describe.skipIf(!url)('database', () => {
         denied,
       );
     });
+  });
+});
+
+// CARD-076 criteria 1 and 2: the messages-both-ways migration (0020) and its CHECK.
+// Needs a throwaway PostgreSQL database: this block resets it, so it runs after the tests above.
+describe.skipIf(!url)('messages both ways migration', () => {
+  const { db, pool } = createDb(url ?? '');
+  const mailer: Mailer = { async sendSignInCode() {} };
+
+  const presets = ['OK', 'Calling now', 'On my way', "Dinner's ready", 'Time to wrap up', 'Love you'];
+
+  let familyId = '';
+  let kidId = '';
+  let deviceId = '';
+  let parentId = '';
+
+  beforeAll(async () => {
+    await resetDatabase(db, pool);
+    const [family] = await db
+      .insert(families)
+      .values({ name: 'Gallaghers', timezone: 'Australia/Sydney', parentCodeSecret: 'AAAABBBBCCCCDDDD' })
+      .returning();
+    familyId = family?.id ?? '';
+    const [kid] = await db
+      .insert(kids)
+      .values({ familyId, name: 'Alex', avatarColor: '#0F766E' })
+      .returning();
+    kidId = kid?.id ?? '';
+    const [parent] = await db
+      .insert(parents)
+      .values({ familyId, email: 'dad@example.com', displayName: 'Dad' })
+      .returning();
+    parentId = parent?.id ?? '';
+    const [device] = await db
+      .insert(devices)
+      .values({
+        familyId,
+        kidId,
+        platform: 'android',
+        form: 'phone',
+        pool: 'phone',
+        name: 'Pixel 7',
+        tokenHash: 'hash-pixel-7',
+      })
+      .returning();
+    deviceId = device?.id ?? '';
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('a kid_messages row from before the migration reads back with sender kid', async () => {
+    const id = randomUUID();
+    // A row written before the migration has no sender column; it must still insert and default to 'kid'.
+    await pool.query(
+      'INSERT INTO kid_messages (id, family_id, kid_id, device_id, body) VALUES ($1, $2, $3, $4, $5)',
+      [id, familyId, kidId, deviceId, 'Can you call me? Bus is late'],
+    );
+    const result = await pool.query<{ sender: string }>('SELECT sender FROM kid_messages WHERE id = $1', [id]);
+    expect(result.rows[0]?.sender).toBe('kid');
+  });
+
+  it('every existing family gets the six reply presets from the migration, in order', async () => {
+    // Two families that look pre-migration: inserted directly, then their presets removed.
+    const [first, second] = await db
+      .insert(families)
+      .values([
+        { name: 'Gallaghers', timezone: 'Australia/Sydney', parentCodeSecret: 'AAAABBBBCCCCDDDD' },
+        { name: 'Existing Two', timezone: 'Australia/Sydney', parentCodeSecret: 'EEEEFFFFGGGGHHHH' },
+      ])
+      .returning();
+    const existingFamilyIds = [first?.id ?? '', second?.id ?? ''];
+    for (const existingFamilyId of existingFamilyIds) {
+      await pool.query('DELETE FROM reply_presets WHERE family_id = $1', [existingFamilyId]);
+    }
+
+    const file = await readFile(new URL('../drizzle/0020_messages_both_ways.sql', import.meta.url), 'utf8');
+    const statement = file
+      .split('--> statement-breakpoint')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith('INSERT INTO reply_presets'));
+    if (!statement) throw new Error('the migration has no INSERT INTO reply_presets statement');
+    await pool.query(statement);
+
+    // Both families get exactly the six texts, in order.
+    for (const existingFamilyId of existingFamilyIds) {
+      const result = await pool.query<{ text: string }>(
+        'SELECT text FROM reply_presets WHERE family_id = $1 ORDER BY sort, id',
+        [existingFamilyId],
+      );
+      expect(result.rows.map((row) => row.text)).toEqual(presets);
+    }
+  });
+
+  it('a family created after the migration gets the same six', async () => {
+    const api = client({ db, config: testConfig(url ?? '', 'admin@example.com'), mailer });
+    const superAdmin = await tokenFor({ parentId: null, familyId: null }, ['superadmin']);
+    const res = await api.post('/v1/admin/families', superAdmin, {
+      name: 'Gallaghers',
+      timezone: 'Australia/Sydney',
+      firstParent: { email: 'dad2@example.com', displayName: 'Dad' },
+    });
+    expect(res.status).toBe(201);
+    const createdFamilyId: string = res.body.family.id;
+    const result = await pool.query<{ text: string }>(
+      'SELECT text FROM reply_presets WHERE family_id = $1 ORDER BY sort, id',
+      [createdFamilyId],
+    );
+    expect(result.rows.map((row) => row.text)).toEqual(presets);
+  });
+
+  it('a parent row with a device_id fails', async () => {
+    await expect(
+      db.insert(kidMessages).values({
+        id: randomUUID(),
+        familyId,
+        kidId,
+        deviceId,
+        parentId,
+        sender: 'parent',
+        body: 'Calling now',
+      }),
+    ).rejects.toMatchObject({ cause: { code: '23514' } });
+
+    // The positive control: the same row without a device is a parent's message and inserts.
+    const [valid] = await db
+      .insert(kidMessages)
+      .values({
+        id: randomUUID(),
+        familyId,
+        kidId,
+        parentId,
+        sender: 'parent',
+        body: 'Calling now',
+      })
+      .returning();
+    expect(valid?.sender).toBe('parent');
+  });
+
+  it('a kid row without a device_id fails', async () => {
+    await expect(
+      db.insert(kidMessages).values({
+        id: randomUUID(),
+        familyId,
+        kidId,
+        parentId,
+        sender: 'kid',
+        body: 'Hello?',
+      }),
+    ).rejects.toMatchObject({ cause: { code: '23514' } });
+
+    // The positive control: a kid message from a device inserts.
+    const [valid] = await db
+      .insert(kidMessages)
+      .values({ id: randomUUID(), familyId, kidId, deviceId, sender: 'kid', body: 'Hello?' })
+      .returning();
+    expect(valid?.sender).toBe('kid');
   });
 });

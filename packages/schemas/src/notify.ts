@@ -13,6 +13,7 @@ export const NotificationKind = z
     'parent_mode.used',
     'time_request',
     'kid_message',
+    'parent_message',
     'overspend',
     'app.approval',
     'app.installed',
