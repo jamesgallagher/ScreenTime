@@ -91,7 +91,7 @@ class ServerKidMessagesTest {
     fun anAnswerThatGets409ReturnsSentAndRefreshes() = runBlocking {
         val client = api { request ->
             when (request.url.encodedPath) {
-                "/v1/device/messages/a1/answer" -> json(conflict, HttpStatusCode.Conflict)
+                "/v1/device/messages/p1/answer" -> json(conflict, HttpStatusCode.Conflict)
                 "/v1/device/messages" -> json(
                     page(
                         message("p1", "2026-11-30T09:46:00Z", question = true),
@@ -107,7 +107,9 @@ class ServerKidMessagesTest {
         val result = ServerKidMessages.answerWith(client, "p1", "a1", true)
 
         assertEquals(SendResult.SENT, result)
-        assertEquals("""{"id":"p1","answer":"yes"}""", requests[requests.size - 2].bodyText())
+        // The question is the path; the answer message's own id is the body.
+        assertEquals("/v1/device/messages/p1/answer", requests[requests.size - 2].url.encodedPath)
+        assertEquals("""{"id":"a1","answer":"yes"}""", requests[requests.size - 2].bodyText())
         val getsAfter = requests.count { it.url.encodedPath == "/v1/device/messages" }
         assertEquals(getsBefore + 1, getsAfter)
         assertEquals(listOf("p1", "a1"), ServerKidMessages.messages.value.map { it.id })

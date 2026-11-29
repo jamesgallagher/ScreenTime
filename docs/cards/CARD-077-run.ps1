@@ -259,9 +259,10 @@ Tap-Match '^Messages' 3
 $sheet11 = Wait-Screen 'They both see what you send' 10
 Write-Output "  sheet: $sheet11"
 Shot 'card077-sheet'   # taken as the sheet opens, before the swipes page the list.
-# The sheet opens scrolled to the newest message: page the LazyColumn so no word stays below the fold.
-$all11 = Collect-Screen 4
-Write-Output "  the whole sheet, swiped through: $all11"
+# The sheet opens scrolled to the newest message and the four fit on this screen, so no swipe: swiping down
+# anywhere in it dismisses the modal sheet, which would lose the field below.
+$all11 = Screen-Text
+Write-Output "  the sheet: $all11"
 Check 'criterion 11: the sheet has Dinner in 10 minutes' ($all11.Contains('Dinner in 10 minutes'))
 Check 'criterion 11: the sheet has OK, thanks' ($all11.Contains('OK, thanks'))
 Check 'criterion 11: the sheet has Did you put the bins out?' ($all11.Contains('Did you put the bins out?'))

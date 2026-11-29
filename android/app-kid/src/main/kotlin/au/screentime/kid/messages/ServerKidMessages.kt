@@ -109,9 +109,10 @@ object ServerKidMessages : KidMessagesSource {
 
     /** One tap on Yes or No: 409 means another device answered, which counts as done. */
     internal suspend fun answerWith(api: ApiClient, questionId: String, id: String, yes: Boolean): SendResult = try {
+        // The question is the path; the answer message's own id is the body (docs/SPEC.md §9.3).
         api.postDeviceMessagesAnswer(
-            id,
-            MessageAnswer(id = questionId, answer = if (yes) MessageAnswerAnswer.YES else MessageAnswerAnswer.NO),
+            questionId,
+            MessageAnswer(id = id, answer = if (yes) MessageAnswerAnswer.YES else MessageAnswerAnswer.NO),
         )
         refreshWith(api)
         SendResult.SENT
