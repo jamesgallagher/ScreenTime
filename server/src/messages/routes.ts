@@ -1,5 +1,5 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import { and, count, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 import {
   type Conversation,
   ConversationList,
@@ -323,8 +323,14 @@ export function registerMessageRoutes(app: Router, deps: AppDeps) {
         .select({ id: kids.id, name: kids.name, kind: kids.kind })
         .from(kids)
         .where(isNull(kids.archivedAt));
-      // The messages are newest first: the first row of each kid is its newest message.
-      const messages = await selectMessages(tx, undefined);
+      // Only each kid's newest message, not the whole history: both parent apps poll this every 30 s
+      // and messages are kept forever. DISTINCT ON takes the first row per kid in this order.
+      const newest = await tx
+        .selectDistinctOn([kidMessages.kidId], { id: kidMessages.id })
+        .from(kidMessages)
+        .orderBy(kidMessages.kidId, desc(kidMessages.createdAt), desc(kidMessages.id));
+      const messages =
+        newest.length === 0 ? [] : await selectMessages(tx, inArray(kidMessages.id, newest.map((row) => row.id)));
       const unseen = await tx
         .select({ kidId: kidMessages.kidId, n: count() })
         .from(kidMessages)
