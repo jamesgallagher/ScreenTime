@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -46,6 +48,10 @@ import au.screentime.parent.auth.Session
 import au.screentime.parent.inbox.InboxNews
 import au.screentime.parent.inbox.InboxScreen
 import au.screentime.parent.inbox.InboxViewModel
+import au.screentime.parent.inbox.MessagesNews
+import au.screentime.parent.inbox.MessagesViewModel
+import au.screentime.parent.inbox.kidStatusLine
+import au.screentime.parent.inbox.unseenKids
 import au.screentime.parent.inbox.Waiting
 import au.screentime.parent.inbox.WaitingStrip
 import au.screentime.parent.kids.KidsScreen
@@ -79,6 +85,7 @@ fun HomeScreen(
     me: Me,
     today: TodayViewModel,
     inbox: InboxViewModel,
+    messages: MessagesViewModel,
     kids: KidsViewModel,
     reports: ReportsViewModel,
     session: Session,
@@ -89,6 +96,7 @@ fun HomeScreen(
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val context = androidx.compose.ui.platform.LocalContext.current
     var sosList by remember { mutableStateOf<List<Sos>?>(null) }
+    messages.me = me.parent?.displayName ?: "You"
     // Poll the Inbox and the active SOSes on every tab, so the waiting strip and the SOS banner are right.
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
@@ -105,13 +113,19 @@ fun HomeScreen(
             launch {
                 while (true) {
                     inbox.load()
+                    messages.load()
                     delay(REFRESH_MS)
                     loadSos()
                 }
             }
             launch {
                 // A push arrived: the Inbox and the waiting strip update now, not at the next 30 s poll.
-                InboxNews.changed.collect { if (it > 0) inbox.load() }
+                InboxNews.changed.collect {
+                    if (it > 0) {
+                        inbox.load()
+                        messages.load()
+                    }
+                }
             }
             SosNews.changed.collect {
                 loadSos()
@@ -119,6 +133,17 @@ fun HomeScreen(
         }
     }
     var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
+    // Today's message button, Open conversation and a message notification open the kid's conversation.
+    LaunchedEffect(Unit) {
+        MessagesNews.open.collect { asked ->
+            if (asked != null) {
+                tab = Tab.INBOX
+                messages.open(asked.second)
+                MessagesNews.open.value = null
+            }
+        }
+    }
+    val unseen = unseenKids(messages.state.conversations.orEmpty())
     fun openSos(sos: Sos) {
         val intent = Intent(context, SosActivity::class.java)
             .putExtra(SosAlarm.EXTRA_SOS_ID, sos.id)
@@ -133,9 +158,18 @@ fun HomeScreen(
                 for (t in Tab.values()) {
                     NavigationBarItem(
                         selected = tab == t,
-                        onClick = { tab = t },
+                        onClick = {
+                            if (t == Tab.INBOX && tab == Tab.INBOX) messages.close()
+                            tab = t
+                        },
                         icon = {
-                            Icon(painterResource(t.icon), contentDescription = null)
+                            if (t == Tab.INBOX && unseen > 0) {
+                                BadgedBox(badge = { Badge { Text("$unseen") } }) {
+                                    Icon(painterResource(t.icon), contentDescription = "Inbox, $unseen with new messages")
+                                }
+                            } else {
+                                Icon(painterResource(t.icon), contentDescription = null)
+                            }
                         },
                         label = { Text(t.label) },
                     )
@@ -177,14 +211,17 @@ fun HomeScreen(
             // A newer ST Parent, on every tab; nothing while an SOS is on or when there is nothing newer.
             UpdateRow(sosActive = !activeSos.isNullOrEmpty())
             // Everything a kid is waiting on, on every tab; nothing at all when nothing waits.
-            WaitingStrip(inbox, familyZone, onParentMode)
+            // Hidden while a conversation is open: it has its own field, and the keyboard needs the room.
+            if (!(tab == Tab.INBOX && messages.state.open != null)) WaitingStrip(inbox, messages, familyZone, onParentMode)
             Box(modifier = Modifier.weight(1f)) {
                 when (tab) {
                     Tab.TODAY -> TodayScreen(today)
-                    Tab.INBOX -> InboxScreen(inbox, familyZone)
+                    Tab.INBOX -> InboxScreen(inbox, messages, familyZone) { id ->
+                        kidStatusLine(today.state.today?.kids?.find { it.id == id })
+                    }
                     Tab.KIDS -> KidsScreen(kids, familyZone)
                     Tab.REPORTS -> ReportsScreen(reports, kids, familyZone)
-                    Tab.SETTINGS -> SettingsScreen(me, secure, onSignOut, sosActive = !activeSos.isNullOrEmpty())
+                    Tab.SETTINGS -> SettingsScreen(me, secure, onSignOut, sosActive = !activeSos.isNullOrEmpty(), messages = messages)
                 }
             }
         }
