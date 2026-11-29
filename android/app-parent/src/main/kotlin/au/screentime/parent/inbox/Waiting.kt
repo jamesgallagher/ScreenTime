@@ -56,7 +56,11 @@ sealed interface Waiting {
         override val key get() = "app:$kidId:$packageName"
     }
 
-    /** A message from a kid: Got it. */
+    /**
+     * A message from a kid: quick replies, a reply box, Open conversation and Got it, no reply (docs/SPEC.md §12.13).
+     * [answerToBody] is the question it answers ("Did you put the bins out?"), or null; the card fills it from
+     * `/v1/waiting` `answerToBody` once the server sends it.
+     */
     data class Message(
         val messageId: String,
         override val kidName: String,
@@ -64,6 +68,8 @@ sealed interface Waiting {
         val body: String,
         override val at: String,
         override val eventId: String?,
+        val kidId: String? = null,
+        val answerToBody: String? = null,
     ) : Waiting {
         override val key get() = "message:$messageId"
     }
@@ -74,7 +80,7 @@ fun waitingTitle(w: Waiting): String = when (w) {
     is Waiting.Time -> requestTitle(w.request)
     is Waiting.ParentMode -> "${w.kidName} wants parent mode"
     is Waiting.NewApp -> "${w.kidName} installed ${w.label}"
-    is Waiting.Message -> "Message from ${w.kidName}"
+    is Waiting.Message -> if (w.answerToBody != null) "${w.kidName} said ${w.body}" else "Message from ${w.kidName}"
 }
 
 /** The strip's second line, or null for none. */
@@ -82,7 +88,7 @@ fun waitingDetail(w: Waiting): String? = when (w) {
     is Waiting.Time -> requestDetail(w.request)
     is Waiting.ParentMode -> null
     is Waiting.NewApp -> "${appSource(w.source)}. It stays blocked until you answer."
-    is Waiting.Message -> "“${w.body}”"
+    is Waiting.Message -> if (w.answerToBody != null) w.answerToBody else "“${w.body}”"
 }
 
 /** The strip's small grey line: "Pixel 7 · 3:30 pm", and for parent mode " · answer by 3:40 pm". */

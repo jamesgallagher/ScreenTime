@@ -45,11 +45,13 @@ import au.screentime.parent.BuildConfig
 import au.screentime.core.ui.update.UpdatesSheet
 import au.screentime.core.ui.update.VersionLink
 import au.screentime.core.ui.update.WhatWillHappen
+import au.screentime.parent.inbox.MessagesViewModel
+import au.screentime.parent.inbox.QuickRepliesEditor
 import au.screentime.parent.update.ParentUpdates
 
 /** The Settings tab (docs/SPEC.md §16.4): who is signed in, the app lock, the parent code, and sign out. */
 @Composable
-fun SettingsScreen(me: Me, secure: Boolean, onSignOut: () -> Unit, sosActive: Boolean = false) {
+fun SettingsScreen(me: Me, secure: Boolean, onSignOut: () -> Unit, sosActive: Boolean = false, messages: MessagesViewModel? = null) {
     var showConfirm by remember { mutableStateOf(false) }
     var showParentCode by rememberSaveable { mutableStateOf(false) }
     if (showParentCode) {
@@ -107,6 +109,11 @@ fun SettingsScreen(me: Me, secure: Boolean, onSignOut: () -> Unit, sosActive: Bo
                 }
                 SettingsCard("SOS alarm") {
                     SosAlarmCard()
+                }
+                if (messages != null) {
+                    SettingsCard("Quick replies") {
+                        QuickRepliesEditor(messages)
+                    }
                 }
                 SettingsCard("Parent code") {
                     Text(

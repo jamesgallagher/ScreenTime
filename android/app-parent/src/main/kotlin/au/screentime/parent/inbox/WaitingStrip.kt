@@ -65,7 +65,7 @@ import kotlinx.coroutines.launch
  * inside the card past 360 dp so the tab under it stays usable.
  */
 @Composable
-fun WaitingStrip(vm: InboxViewModel, zone: ZoneId, onParentMode: (Waiting.ParentMode) -> Unit) {
+fun WaitingStrip(vm: InboxViewModel, messages: MessagesViewModel, zone: ZoneId, onParentMode: (Waiting.ParentMode) -> Unit) {
     val now = Instant.now()
     val items = visibleWaiting(vm.state.waiting.orEmpty(), now)
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -141,7 +141,7 @@ fun WaitingStrip(vm: InboxViewModel, zone: ZoneId, onParentMode: (Waiting.Parent
                         color = colors.primary.copy(alpha = 0.2f),
                     )
                 }
-                WaitingRow(w, now, zone, vm, onOther = { otherId = it }, onParentMode = onParentMode)
+                WaitingRow(w, now, zone, vm, messages, onOther = { otherId = it }, onParentMode = onParentMode)
             }
         }
     }
@@ -157,13 +157,14 @@ private fun WaitingRow(
     now: Instant,
     zone: ZoneId,
     vm: InboxViewModel,
+    messages: MessagesViewModel,
     onOther: (String) -> Unit,
     onParentMode: (Waiting.ParentMode) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val busy = vm.state.busy
-    // A message or a parent-mode request has one button: it sits beside the words, to keep the strip short.
-    val single = w is Waiting.Message || w is Waiting.ParentMode
+    // A parent-mode request has one button: it sits beside the words, to keep the strip short.
+    val single = w is Waiting.ParentMode
     val colors = ScreenTimeTheme.colors
     Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -202,12 +203,13 @@ private fun WaitingRow(
                 Spacer(Modifier.width(8.dp))
                 when (w) {
                     is Waiting.ParentMode -> Button(onClick = { onParentMode(w) }, enabled = !busy) { Text("Answer") }
-                    is Waiting.Message -> Button(onClick = { scope.launch { vm.seen(w) } }, enabled = !busy) { Text("Got it") }
                     else -> Unit
                 }
             }
         }
-        if (!single) {
+        if (w is Waiting.Message) {
+            MessageReply(w, vm, messages)
+        } else if (!single) {
             Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -236,6 +238,52 @@ private fun WaitingRow(
                     }
                     else -> Unit
                 }
+            }
+        }
+    }
+}
+
+/**
+ * A kid's message in the strip (docs/SPEC.md §12.13, P1): the first three quick replies, a reply box, then Open
+ * conversation and Got it, no reply. Anything sent marks the kid's messages seen, so the item leaves the strip.
+ */
+@Composable
+private fun MessageReply(w: Waiting.Message, vm: InboxViewModel, messages: MessagesViewModel) {
+    val scope = rememberCoroutineScope()
+    val kidId = w.kidId
+    var reply by rememberSaveable(w.messageId) { mutableStateOf("") }
+    val sending = messages.state.sending
+    Column(
+        modifier = Modifier.padding(start = 48.dp, top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (kidId != null && w.answerToBody == null) {
+            QuickReplies(messages.state.presets, enabled = !sending, max = QUICK_REPLIES_SHOWN) { text ->
+                scope.launch { messages.send(kidId, text) }
+            }
+            MessageField(
+                value = reply,
+                onValueChange = { reply = it.take(MESSAGE_MAX_LENGTH) },
+                placeholder = "Reply to ${w.kidName}…",
+                sending = sending,
+            ) {
+                val text = reply
+                scope.launch { if (messages.send(kidId, text)) reply = "" }
+            }
+            messages.state.sendError?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = ScreenTimeTheme.colors.critical)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (kidId != null) {
+                TextButton(onClick = { MessagesNews.open(kidId) }) { Text("Open conversation") }
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { scope.launch { vm.seen(w) } }, enabled = !vm.state.busy) {
+                Text(if (w.answerToBody != null) "Got it" else "Got it, no reply", color = ScreenTimeTheme.colors.muted)
             }
         }
     }

@@ -30,6 +30,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -39,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,19 +67,73 @@ import java.time.ZoneId
 import kotlinx.coroutines.launch
 
 /**
- * The Inbox screen (docs/SPEC.md §16.4): the family history. What waits for a parent is in the "Waiting for you"
+ * The Inbox screen (docs/SPEC.md §16.4, §12.13): Messages (one conversation per kid) and History. What waits for a parent is in the "Waiting for you"
  * strip at the top of every tab (WaitingStrip). The home screen polls the Inbox every 30 seconds, so this screen
  * has no loop of its own.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InboxScreen(vm: InboxViewModel, zone: ZoneId) {
+fun InboxScreen(vm: InboxViewModel, messages: MessagesViewModel, zone: ZoneId, statusOf: (String) -> String?) {
+    val open = messages.state.open
+    if (open != null) {
+        val kid = messages.state.kids.find { it.id == open }
+        val name = kid?.name ?: messages.state.conversations?.find { it.kidId == open }?.kidName ?: "Kid"
+        ConversationScreen(messages, kid, name, statusOf(open), zone)
+        return
+    }
+    LaunchedEffect(Unit) { messages.load() }
+    val unseen = unseenKids(messages.state.conversations.orEmpty())
+    // Messages while anything is unseen, otherwise the tab last used (docs/SPEC.md §12.13).
+    var tab by rememberSaveable { mutableStateOf<InboxTab?>(null) }
+    val shown = tab ?: if (unseen > 0) InboxTab.MESSAGES else InboxTabs.lastUsed
+    Column(modifier = Modifier.fillMaxSize()) {
+        ScreenHeader("Inbox")
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        ) {
+            InboxTab.entries.forEachIndexed { index, t ->
+                SegmentedButton(
+                    selected = shown == t,
+                    onClick = {
+                        tab = t
+                        InboxTabs.lastUsed = t
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index, InboxTab.entries.size),
+                    icon = {},
+                ) {
+                    Text(if (t == InboxTab.MESSAGES && unseen > 0) "Messages · $unseen" else t.label)
+                }
+            }
+        }
+        when (shown) {
+            InboxTab.MESSAGES -> MessagesList(messages, messages.state.kids, zone)
+            InboxTab.HISTORY -> History(vm, zone)
+        }
+    }
+}
+
+/** The Inbox's two tabs (docs/SPEC.md §12.13). */
+enum class InboxTab(val label: String) {
+    MESSAGES("Messages"),
+    HISTORY("History"),
+}
+
+/** The tab last used, for as long as the app runs. */
+object InboxTabs {
+    var lastUsed: InboxTab = InboxTab.MESSAGES
+}
+
+/** Inbox › History: the family history, newest first, by day. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun History(vm: InboxViewModel, zone: ZoneId) {
     val state = vm.state
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { vm.load() }
     val now = Instant.now()
     Column(modifier = Modifier.fillMaxSize()) {
-        ScreenHeader("Inbox")
         PullToRefreshBox(
             isRefreshing = state.refreshing,
             onRefresh = { scope.launch { vm.load(pulled = true) } },
@@ -102,14 +160,6 @@ fun InboxScreen(vm: InboxViewModel, zone: ZoneId) {
                                 color = ScreenTimeTheme.colors.critical,
                             )
                         }
-                    }
-                    item {
-                        Text(
-                            text = "History",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
                     }
                     if (state.events.isEmpty()) {
                         item {

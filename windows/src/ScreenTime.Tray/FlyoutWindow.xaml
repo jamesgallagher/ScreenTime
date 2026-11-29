@@ -5,8 +5,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Screen Time">
 
-    <!-- docs/SPEC.md §16.3: 360 × 440, Mica, anchored above the tray. Three panels share the window: the main one,
-         Ask for more time and Message (the same options as Android, §16.2). -->
+    <!-- docs/SPEC.md §16.3: 360 × 440 (560 while a message card or Messages is up, §12.13), Mica, anchored above the
+         tray. The panels share the window: the main one, Ask for more time, Messages, Updates and I'm the parent. -->
     <Grid x:Name="Root" Padding="24,20,24,14">
         <Grid.Resources>
             <Storyboard x:Name="Pulse" RepeatBehavior="Forever" AutoReverse="True">
@@ -33,6 +33,57 @@
             </StackPanel>
 
             <StackPanel Grid.Row="1" VerticalAlignment="Center" Spacing="8">
+                <!-- docs/SPEC.md §12.13 (K5): the newest message from Mum or Dad, with a reply box. -->
+                <Border x:Name="MessageCard" CornerRadius="8" Padding="12" Visibility="Collapsed" BorderThickness="1"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource StOutlineBrush}"
+                        AutomationProperties.AutomationId="MessageCard">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Width="32" Height="32" VerticalAlignment="Top">
+                                <Ellipse x:Name="CardAvatar" Fill="#2563EB" />
+                                <TextBlock x:Name="CardInitial" Foreground="White" FontSize="13" FontWeight="SemiBold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
+                            <StackPanel Grid.Column="1" Spacing="2">
+                                <TextBlock x:Name="CardWhen" FontSize="12" Foreground="{ThemeResource StMutedBrush}" />
+                                <TextBlock x:Name="CardBody" FontSize="14" TextWrapping="Wrap" AutomationProperties.AutomationId="CardBody" />
+                            </StackPanel>
+                            <Button Grid.Column="2" Click="OnCardClose" Padding="4" Background="Transparent" BorderThickness="0"
+                                    VerticalAlignment="Top" ToolTipService.ToolTip="Close" AutomationProperties.Name="Close">
+                                <FontIcon Glyph="&#xE711;" FontSize="10" />
+                            </Button>
+                        </Grid>
+                        <Grid x:Name="CardReplyRow" ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="CardReplyBox" MaxLength="160" PlaceholderText="Reply" TextChanged="OnCardReplyChanged"
+                                     KeyDown="OnCardReplyKey" AutomationProperties.AutomationId="CardReplyBox" />
+                            <Button x:Name="CardSend" Grid.Column="1" Style="{StaticResource AccentButtonStyle}" Content="Send" MinWidth="64"
+                                    IsEnabled="False" Click="OnCardSend" />
+                        </Grid>
+                        <StackPanel x:Name="CardOkRow" Orientation="Horizontal" Spacing="6">
+                            <Button x:Name="CardOk" Content="OK, thanks" CornerRadius="14" Padding="12,4" Click="OnCardOk" />
+                        </StackPanel>
+                        <Grid x:Name="CardAnswerRow" ColumnSpacing="8" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition />
+                                <ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                            <Button Style="{StaticResource AccentButtonStyle}" Content="Yes" Tag="yes" HorizontalAlignment="Stretch" MinHeight="36"
+                                    CornerRadius="18" Click="OnCardAnswer" />
+                            <Button Grid.Column="1" Content="No" Tag="no" HorizontalAlignment="Stretch" MinHeight="36" CornerRadius="18"
+                                    Click="OnCardAnswer" />
+                        </Grid>
+                        <TextBlock x:Name="CardError" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource StCriticalBrush}" Visibility="Collapsed" />
+                    </StackPanel>
+                </Border>
                 <StackPanel x:Name="WaitingRow" Orientation="Horizontal" Spacing="10" Visibility="Collapsed">
                     <Ellipse x:Name="WaitingDot" Width="10" Height="10" Fill="{ThemeResource StPlentyBrush}" VerticalAlignment="Center" />
                     <TextBlock x:Name="WaitingText" FontSize="14" />
@@ -46,7 +97,7 @@
                 <Button x:Name="AskButton" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" MinHeight="40" CornerRadius="20"
                         Content="Ask for more time" IsEnabled="False" Click="OnAsk" />
                 <Button x:Name="MessageButton" HorizontalAlignment="Stretch" MinHeight="40" CornerRadius="20"
-                        Content="Message your parents" IsEnabled="False" Click="OnMessage" />
+                        Content="Messages" IsEnabled="False" Click="OnMessage" AutomationProperties.AutomationId="MessagesButton" />
                 <Button x:Name="EndNowButton" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" MinHeight="40" CornerRadius="20"
                         Content="End now" Visibility="Collapsed" Click="OnEndNow" />
                 <HyperlinkButton x:Name="ParentButton" Content="I'm the parent" Padding="0,6" Margin="0,4,0,0" IsEnabled="False" Click="OnParent" />
@@ -101,8 +152,8 @@
                     Content="Send" Margin="0,0,0,6" Click="OnAskSend" />
         </Grid>
 
-        <!-- Message Mum and Dad -->
-        <Grid x:Name="MessagePanel" Visibility="Collapsed" RowSpacing="10">
+        <!-- Messages (docs/SPEC.md §12.13): the conversation with Mum and Dad, the presets (a tap sends), own words, Send. -->
+        <Grid x:Name="MessagePanel" Visibility="Collapsed" RowSpacing="8">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -114,19 +165,31 @@
                 <Button Click="OnBack" Padding="6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Back">
                     <FontIcon Glyph="&#xE72B;" FontSize="14" />
                 </Button>
-                <TextBlock x:Name="MessageTitle" Text="Message your parents" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="MessageTitle" Text="Mum and Dad" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Text="They both see what you send" FontSize="12" Foreground="{ThemeResource StMutedBrush}" />
+                </StackPanel>
             </StackPanel>
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="PresetList" Spacing="6" />
+            <ScrollViewer x:Name="ConversationScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ConversationList" Spacing="8" Padding="0,4,4,4" AutomationProperties.AutomationId="ConversationList" />
             </ScrollViewer>
-            <StackPanel Grid.Row="2" Spacing="4">
-                <TextBox x:Name="OwnBox" PlaceholderText="Or write your own" MaxLength="160" TextWrapping="Wrap" AcceptsReturn="False" Height="64"
-                         TextChanged="OnOwnChanged" />
+            <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Enabled">
+                <StackPanel x:Name="PresetList" Orientation="Horizontal" Spacing="6" Padding="0,0,0,6" />
+            </ScrollViewer>
+            <Grid Grid.Row="3" ColumnSpacing="6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="OwnBox" PlaceholderText="Or write your own" MaxLength="160" TextWrapping="Wrap" AcceptsReturn="False"
+                         TextChanged="OnOwnChanged" KeyDown="OnOwnKey" />
+                <Button x:Name="MessageSend" Grid.Column="1" Style="{StaticResource AccentButtonStyle}" Content="Send" MinWidth="64"
+                        IsEnabled="False" Click="OnMessageSend" VerticalAlignment="Top" />
+            </Grid>
+            <StackPanel Grid.Row="4" Margin="0,0,0,6">
                 <TextBlock x:Name="OwnCount" Text="0/160" FontSize="12" Foreground="{ThemeResource StMutedBrush}" HorizontalAlignment="Right" />
+                <TextBlock x:Name="MessageError" FontSize="14" TextWrapping="Wrap" Foreground="{ThemeResource StCriticalBrush}" Visibility="Collapsed" />
             </StackPanel>
-            <TextBlock x:Name="MessageError" Grid.Row="3" FontSize="14" TextWrapping="Wrap" Foreground="{ThemeResource StCriticalBrush}" Visibility="Collapsed" />
-            <Button x:Name="MessageSend" Grid.Row="4" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" MinHeight="44" CornerRadius="22"
-                    Content="Send" IsEnabled="False" Margin="0,0,0,6" Click="OnMessageSend" />
         </Grid>
 
         <!-- Updates (docs/SPEC.md 12.11): the version, one status line and one main button. Opening it checks at once. -->

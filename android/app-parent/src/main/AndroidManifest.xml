@@ -68,6 +68,11 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- A reply or Got it from a kid's message notification (docs/SPEC.md §12.13). -->
+        <receiver
+            android:name=".push.MessageReplyReceiver"
+            android:exported="false" />
+
         <!-- Android's answer to a parent app install (docs/SPEC.md §12.7, CARD-064). -->
         <receiver
             android:name=".update.ParentUpdateResultReceiver"

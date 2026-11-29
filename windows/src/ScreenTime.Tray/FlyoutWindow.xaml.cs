@@ -20,7 +20,7 @@ namespace ScreenTime.Tray;
 /// </summary>
 public sealed partial class FlyoutWindow : Window
 {
-    private const int WidthDip = 360, HeightDip = 440, MarginDip = 12;
+    private const int WidthDip = 360, HeightDip = 440, TallHeightDip = 560, MarginDip = 12;
     private const int MaxChars = 160;
 
     private readonly TrayModel _model;
@@ -28,7 +28,9 @@ public sealed partial class FlyoutWindow : Window
     private readonly DispatcherQueueTimer _answerTimer;
     private long _hiddenAt;
     private int _askMinutes = 15;
-    private TrayPreset? _preset;
+    private int _anchorX, _anchorY;
+    private string _ownId = Guid.NewGuid().ToString();
+    private bool _sending;
     private long _updateCheckEndedAt;
     private string? _updatesPrevious;
 
@@ -70,6 +72,7 @@ public sealed partial class FlyoutWindow : Window
         _model.AnswerReceived += ShowAnswer;
         _model.ParentModeRefused += ShowParentNo;
         _model.CaughtReceived += ShowCaught;
+        _model.MessagesChanged += RenderMessages;
         Render();
     }
 
@@ -93,19 +96,8 @@ public sealed partial class FlyoutWindow : Window
     /// <summary>Opens the flyout above (x, y) on the main panel, or on "ask", "message" or "parent" (for screenshots and test runs).</summary>
     public void ShowAt(int x, int y, string panel = "main")
     {
-        var area = DisplayArea.GetFromPoint(new PointInt32(x, y), DisplayAreaFallback.Nearest).WorkArea;
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        // Move to the right screen first, so the size uses that screen's scale.
-        AppWindow.Move(new PointInt32(area.X, area.Y));
-        var scale = GetDpiForWindow(hwnd) / 96.0;
-        var w = (int)Math.Round(WidthDip * scale);
-        var h = (int)Math.Round(HeightDip * scale);
-        var m = (int)Math.Round(MarginDip * scale);
-        AppWindow.Resize(new SizeInt32(w, h));
-        var left = Math.Clamp(x - w / 2, area.X + m, area.X + area.Width - w - m);
-        // The taskbar is usually at the bottom; when the click is above the work area's middle it is at the top.
-        var top = y < area.Y + area.Height / 2 ? area.Y + m : area.Y + area.Height - h - m;
-        AppWindow.Move(new PointInt32(left, top));
+        _anchorX = x;
+        _anchorY = y;
         Render();
         switch (panel)
         {
@@ -115,10 +107,34 @@ public sealed partial class FlyoutWindow : Window
             case "updates": OpenUpdates(); break;
             default: ShowPanel(MainPanel); break;
         }
+        Place();
         AppWindow.Show();
         Activate();
-        SetForegroundWindow(hwnd);
+        SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
         _timer.Start();
+    }
+
+    /// <summary>
+    /// Sizes and moves the flyout above the tray point: 360 × 440, or 560 high while a message card or Messages is up
+    /// (docs/SPEC.md §12.13), so nothing is cut off.
+    /// </summary>
+    private void Place()
+    {
+        var area = DisplayArea.GetFromPoint(new PointInt32(_anchorX, _anchorY), DisplayAreaFallback.Nearest).WorkArea;
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        // Move to the right screen first, so the size uses that screen's scale.
+        if (!AppWindow.IsVisible) AppWindow.Move(new PointInt32(area.X, area.Y));
+        var scale = GetDpiForWindow(hwnd) / 96.0;
+        var tall = MessagePanel.Visibility == Visibility.Visible
+            || (MainPanel.Visibility == Visibility.Visible && MessageCard.Visibility == Visibility.Visible);
+        var w = (int)Math.Round(WidthDip * scale);
+        var h = (int)Math.Round((tall ? TallHeightDip : HeightDip) * scale);
+        var m = (int)Math.Round(MarginDip * scale);
+        AppWindow.Resize(new SizeInt32(w, h));
+        var left = Math.Clamp(_anchorX - w / 2, area.X + m, area.X + area.Width - w - m);
+        // The taskbar is usually at the bottom; when the click is above the work area's middle it is at the top.
+        var top = _anchorY < area.Y + area.Height / 2 ? area.Y + m : area.Y + area.Height - h - m;
+        AppWindow.Move(new PointInt32(left, top));
     }
 
     public void Hide()
@@ -159,7 +175,8 @@ public sealed partial class FlyoutWindow : Window
         var canSend = _model.Sender is not null;
         AskButton.IsEnabled = canSend && waiting is null;
         MessageButton.IsEnabled = canSend;
-        MessageButton.Content = $"Message {s.ParentsOr}";
+        _model.ExampleMessages();
+        MessageButton.Content = TrayMessageText.ButtonText(TrayMessageText.UnreadCount(_model.Messages));
         ParentButton.IsEnabled = canSend;
         // Parent mode: End now in place of the kid's buttons (§12.3, as on Android).
         var kidButtons = s.ParentMode ? Visibility.Collapsed : Visibility.Visible;
@@ -176,6 +193,7 @@ public sealed partial class FlyoutWindow : Window
         VersionLink.Visibility = showVersion ? Visibility.Visible : Visibility.Collapsed;
         if (updates is not null) VersionLink.Content = UpdateWords.VersionLabel(updates);
         if (!showVersion && UpdatesPanel.Visibility == Visibility.Visible) ShowPanel(MainPanel);
+        RenderCard();
     }
 
     private void ShowPanel(FrameworkElement panel)
@@ -185,6 +203,7 @@ public sealed partial class FlyoutWindow : Window
         MessagePanel.Visibility = panel == MessagePanel ? Visibility.Visible : Visibility.Collapsed;
         ParentPanel.Visibility = panel == ParentPanel ? Visibility.Visible : Visibility.Collapsed;
         UpdatesPanel.Visibility = panel == UpdatesPanel ? Visibility.Visible : Visibility.Collapsed;
+        if (AppWindow.IsVisible) Place();
     }
 
     // ---- Updates (docs/SPEC.md §12.11): the version, one status line, one main button. Opening it checks at once. ----
@@ -391,77 +410,273 @@ public sealed partial class FlyoutWindow : Window
         AskSend.IsEnabled = true;
     }
 
-    // ---- Message: a preset, or the kid's own words; Send; "Sent ✓" for 1.5 s. ----
+    // ---- Messages both ways (docs/SPEC.md §12.13, K5): the card on the main panel, and the Messages panel. ----
 
+    private static readonly string[] AvatarHex = ["#0F766E", "#7C3AED", "#DB2777", "#2563EB", "#EA580C", "#16A34A", "#CA8A04", "#475569"];
+
+    private TrayMessage? _card;
+
+    private void RenderMessages()
+    {
+        if (_model.Status is not null) MessageButton.Content = TrayMessageText.ButtonText(TrayMessageText.UnreadCount(_model.Messages));
+        RenderCard();
+        if (MessagePanel.Visibility == Visibility.Visible) RenderConversation();
+    }
+
+    /// <summary>The newest message from Mum or Dad on the main panel; on screen counts as read.</summary>
+    private void RenderCard()
+    {
+        var wasVisible = MessageCard.Visibility == Visibility.Visible;
+        var m = _model.Status is { ParentMode: false } ? TrayMessageText.CardMessage(_model.Messages, _model.ClosedCards) : null;
+        if (m is null)
+        {
+            _card = null;
+            MessageCard.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            var changed = _card?.Id != m.Id || _card?.Answer != m.Answer;
+            _card = m;
+            var parents = _model.Status?.ParentNames ?? [];
+            CardAvatar.Fill = HexBrush(AvatarHex[TrayMessageText.ParentColorIndex(m.ByName, parents)]);
+            CardInitial.Text = (m.ByName ?? "?")[..1].ToUpperInvariant();
+            var open = m.Question && m.Answer is null;
+            CardWhen.Text = open ? TrayMessageText.AskingLabel(m.ByName) : TrayMessageText.CardWhen(m, DateTimeOffset.UtcNow, TimeZoneInfo.Local);
+            CardBody.Text = m.Body;
+            CardAnswerRow.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            CardOkRow.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+            if (changed)
+            {
+                CardReplyBox.Text = "";
+                CardError.Visibility = Visibility.Collapsed;
+            }
+            MessageCard.Visibility = Visibility.Visible;
+            if (m.ReadAt is null && IsOpen) _model.MarkRead([m.Id]);
+        }
+        if (wasVisible != (MessageCard.Visibility == Visibility.Visible) && IsOpen) Place();
+    }
+
+    private void OnCardClose(object sender, RoutedEventArgs e)
+    {
+        if (_card is null) return;
+        _model.ClosedCards.Add(_card.Id);
+        RenderCard();
+    }
+
+    private void OnCardReplyChanged(object sender, TextChangedEventArgs e) =>
+        CardSend.IsEnabled = !_sending && CardReplyBox.Text.Trim().Length > 0;
+
+    private void OnCardReplyKey(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Enter) return;
+        e.Handled = true;
+        OnCardSend(sender, e);
+    }
+
+    private async void OnCardSend(object sender, RoutedEventArgs e) => await SendFromCard(CardReplyBox.Text.Trim());
+
+    private async void OnCardOk(object sender, RoutedEventArgs e) => await SendFromCard(TrayMessageText.OkThanks);
+
+    private async Task SendFromCard(string text)
+    {
+        if (_card is not { } card || text.Length == 0 || _sending || _model.Sender is not { } send) return;
+        _sending = true;
+        CardSend.IsEnabled = false;
+        CardOk.IsEnabled = false;
+        CardError.Visibility = Visibility.Collapsed;
+        var id = Guid.NewGuid().ToString();
+        var result = await Safely(() => send.MessageAsync(null, text));
+        _sending = false;
+        CardOk.IsEnabled = true;
+        if (result is SendResult.Offline)
+        {
+            CardError.Text = CantReach();
+            CardError.Visibility = Visibility.Visible;
+            CardSend.IsEnabled = CardReplyBox.Text.Trim().Length > 0;
+            return;
+        }
+        _model.ClosedCards.Add(card.Id);
+        _model.AddOwn(id, text);
+    }
+
+    private async void OnCardAnswer(object sender, RoutedEventArgs e)
+    {
+        if (_card is not { } card) return;
+        var result = await _model.AnswerAsync(card.Id, (string)((FrameworkElement)sender).Tag == "yes");
+        if (result is SendResult.Offline)
+        {
+            CardError.Text = CantReach();
+            CardError.Visibility = Visibility.Visible;
+        }
+    }
+
+    /// <summary>Messages: the whole conversation; everything on it is read, and the card goes.</summary>
     private void OpenMessage()
     {
         var s = _model.Status;
-        MessageTitle.Text = $"Message {s?.ParentsAnd ?? "your parents"}";
+        MessageTitle.Text = s?.ParentsAnd ?? "Mum and Dad";
         PresetList.Children.Clear();
         foreach (var preset in s?.Presets ?? [])
         {
-            var chip = new ToggleButton
+            var chip = new Button
             {
-                Content = new TextBlock { Text = preset.Text, TextWrapping = TextWrapping.Wrap },
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                MinHeight = 40,
-                CornerRadius = new CornerRadius(20),
-                Padding = new Thickness(16, 8, 16, 8),
+                Content = preset.Text,
+                CornerRadius = new CornerRadius(16),
+                Padding = new Thickness(12, 5, 12, 5),
                 Tag = preset,
             };
             chip.Click += OnPreset;
             PresetList.Children.Add(chip);
         }
-        _preset = null;
         OwnBox.Text = "";
         MessageError.Visibility = Visibility.Collapsed;
-        MessageSend.Content = "Send";
         MessageSend.IsEnabled = false;
+        foreach (var m in _model.Messages.Where(m => m.FromParent)) _model.ClosedCards.Add(m.Id);
         ShowPanel(MessagePanel);
+        _model.MarkRead([.. _model.Messages.Where(m => m.FromParent && m.ReadAt is null).Select(m => m.Id)]);
+        RenderConversation();
     }
 
-    private void OnPreset(object sender, RoutedEventArgs e)
+    private void RenderConversation()
     {
-        var picked = (ToggleButton)sender;
-        foreach (var chip in PresetList.Children.OfType<ToggleButton>()) chip.IsChecked = chip == picked && picked.IsChecked == true;
-        _preset = picked.IsChecked == true ? (TrayPreset)picked.Tag : null;
-        if (_preset is not null) OwnBox.Text = "";
-        MessageSend.IsEnabled = _preset is not null || OwnBox.Text.Trim().Length > 0;
+        ConversationList.Children.Clear();
+        var parents = _model.Status?.ParentNames ?? [];
+        foreach (var m in _model.Messages) ConversationList.Children.Add(Bubble(m, parents));
+        if (_model.Messages.Count == 0)
+        {
+            ConversationList.Children.Add(new TextBlock
+            {
+                Text = $"No messages yet. Write to {_model.Status?.ParentsAnd ?? "Mum and Dad"} below.",
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Brush("StMutedBrush"),
+            });
+        }
+        ConversationScroll.UpdateLayout();
+        ConversationScroll.ChangeView(null, ConversationScroll.ScrollableHeight, null, true);
+    }
+
+    /// <summary>The kid's own words on the right in the accent colour; a parent's on the left with their initial.</summary>
+    private FrameworkElement Bubble(TrayMessage m, IReadOnlyList<string> parents)
+    {
+        var stack = new StackPanel { Spacing = 2, HorizontalAlignment = m.FromParent ? HorizontalAlignment.Left : HorizontalAlignment.Right, MaxWidth = 280 };
+        var inner = new StackPanel { Spacing = 6 };
+        if (m.Question)
+        {
+            inner.Children.Add(new TextBlock { Text = TrayMessageText.AskingLabel(m.ByName), FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = Brush("StPlentyBrush") });
+        }
+        inner.Children.Add(new TextBlock
+        {
+            Text = m.Body,
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 14,
+            Foreground = m.FromParent ? Brush("StOnSurfaceBrush") : (Brush)Application.Current.Resources["TextOnAccentFillColorPrimaryBrush"],
+        });
+        if (m.Question && m.Answer is null)
+        {
+            var row = new Grid { ColumnSpacing = 6 };
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            var yes = new Button { Content = "Yes", Tag = m.Id, HorizontalAlignment = HorizontalAlignment.Stretch, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+            var no = new Button { Content = "No", Tag = m.Id, HorizontalAlignment = HorizontalAlignment.Stretch };
+            Grid.SetColumn(no, 1);
+            yes.Click += async (_, _) => await _model.AnswerAsync(m.Id, true);
+            no.Click += async (_, _) => await _model.AnswerAsync(m.Id, false);
+            row.Children.Add(yes);
+            row.Children.Add(no);
+            inner.Children.Add(row);
+        }
+        if (TrayMessageText.AnsweredLine(m) is { } answered)
+        {
+            inner.Children.Add(new TextBlock { Text = answered, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Brush("StMutedBrush") });
+        }
+        var bubble = new Border
+        {
+            Child = inner,
+            Padding = new Thickness(12, 8, 12, 8),
+            CornerRadius = m.FromParent ? new CornerRadius(14, 14, 14, 4) : new CornerRadius(14, 14, 4, 14),
+            Background = m.FromParent ? Brush("StSurfaceVariantBrush") : (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"],
+        };
+        if (m.FromParent)
+        {
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            var avatar = new Grid { Width = 26, Height = 26, VerticalAlignment = VerticalAlignment.Bottom };
+            avatar.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Fill = HexBrush(AvatarHex[TrayMessageText.ParentColorIndex(m.ByName, parents)]) });
+            avatar.Children.Add(new TextBlock { Text = (m.ByName ?? "?")[..1].ToUpperInvariant(), Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            Grid.SetColumn(bubble, 1);
+            row.Children.Add(avatar);
+            row.Children.Add(bubble);
+            stack.Children.Add(row);
+        }
+        else
+        {
+            stack.Children.Add(bubble);
+        }
+        stack.Children.Add(new TextBlock
+        {
+            Text = TrayMessageText.MetaLine(m, TimeZoneInfo.Local),
+            FontSize = 11,
+            Foreground = Brush("StMutedBrush"),
+            HorizontalAlignment = m.FromParent ? HorizontalAlignment.Left : HorizontalAlignment.Right,
+            Margin = m.FromParent ? new Thickness(34, 0, 0, 0) : new Thickness(0),
+        });
+        return stack;
+    }
+
+    /// <summary>A preset sends at once.</summary>
+    private async void OnPreset(object sender, RoutedEventArgs e)
+    {
+        var preset = (TrayPreset)((FrameworkElement)sender).Tag;
+        await SendOwn(Guid.NewGuid().ToString(), preset.Id, preset.Text);
     }
 
     private void OnOwnChanged(object sender, TextChangedEventArgs e)
     {
         OwnCount.Text = $"{OwnBox.Text.Length}/{MaxChars}";
-        if (OwnBox.Text.Length > 0 && _preset is not null)
-        {
-            _preset = null;
-            foreach (var chip in PresetList.Children.OfType<ToggleButton>()) chip.IsChecked = false;
-        }
-        MessageSend.IsEnabled = _preset is not null || OwnBox.Text.Trim().Length > 0;
+        // A new id when the words change; the same one for a retry.
+        _ownId = Guid.NewGuid().ToString();
+        MessageSend.IsEnabled = !_sending && OwnBox.Text.Trim().Length > 0;
+    }
+
+    private void OnOwnKey(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Enter) return;
+        e.Handled = true;
+        OnMessageSend(sender, e);
     }
 
     private async void OnMessageSend(object sender, RoutedEventArgs e)
     {
-        if (_model.Sender is not { } send) return;
-        var text = _preset?.Text ?? OwnBox.Text.Trim();
+        var text = OwnBox.Text.Trim();
         if (text.Length == 0) return;
+        if (await SendOwn(_ownId, null, text)) OwnBox.Text = "";
+    }
+
+    private async Task<bool> SendOwn(string id, string? presetId, string text)
+    {
+        if (_sending || _model.Sender is not { } send) return false;
+        _sending = true;
         MessageSend.IsEnabled = false;
-        MessageSend.Content = "Sending…";
         MessageError.Visibility = Visibility.Collapsed;
-        var result = await Safely(() => send.MessageAsync(_preset?.Id, text));
+        var result = await Safely(() => send.MessageAsync(presetId, text));
+        _sending = false;
         if (result is SendResult.Offline)
         {
             MessageError.Text = CantReach();
             MessageError.Visibility = Visibility.Visible;
-            MessageSend.Content = "Send";
-            MessageSend.IsEnabled = true;
-            return;
+            MessageSend.IsEnabled = OwnBox.Text.Trim().Length > 0;
+            return false;
         }
-        MessageSend.Content = "Sent ✓";
-        await Task.Delay(1_500);
-        if (MessagePanel.Visibility == Visibility.Visible) ShowPanel(MainPanel);
+        _model.AddOwn(id, text);
+        return true;
     }
+
+    private static SolidColorBrush HexBrush(string hex) => new(Windows.UI.Color.FromArgb(
+        255,
+        Convert.ToByte(hex[1..3], 16),
+        Convert.ToByte(hex[3..5], 16),
+        Convert.ToByte(hex[5..7], 16)));
 
     // ---- Answers ----
 

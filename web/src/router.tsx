@@ -10,6 +10,7 @@ import { Loader2 } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
 import { SosBanner } from '@/components/sos-banner';
 import { useAuth } from '@/lib/auth';
+import { parseInboxSearch } from '@/lib/messages';
 import { parseReportSearch } from '@/lib/reports';
 import { AdminPage } from '@/pages/admin';
 import { DownloadPage } from '@/pages/download';
@@ -63,7 +64,15 @@ const downloadRoute = createRoute({ getParentRoute: () => rootRoute, path: '/app
 const appRoute = createRoute({ getParentRoute: () => rootRoute, id: 'signed-in', component: SignedInLayout });
 
 const todayRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: TodayPage });
-const inboxRoute = createRoute({ getParentRoute: () => appRoute, path: '/inbox', component: InboxPage });
+/** docs/SPEC.md §12.13: the tab and the open conversation are in the address, so Today's message button can open one. */
+const inboxRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/inbox',
+  validateSearch: parseInboxSearch,
+  component: function InboxRoute() {
+    return <InboxPage search={inboxRoute.useSearch()} />;
+  },
+});
 const kidsRoute = createRoute({ getParentRoute: () => appRoute, path: '/kids', component: KidsPage });
 const kidRoute = createRoute({
   getParentRoute: () => appRoute,
