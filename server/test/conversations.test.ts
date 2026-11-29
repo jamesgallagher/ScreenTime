@@ -471,6 +471,30 @@ describe.skipIf(!url)('messages both ways (CARD-076 criteria 3 to 11 and 19)', (
     expect(conversations.body.conversations[1].last.body).toBe('rory message');
   });
 
+  it('conversations take each kid’s newest message by time, not the last one written, and only one row per kid', async () => {
+    // Written newest first, so the last row inserted is the oldest one.
+    const rows = [
+      { body: 'newest', createdAt: new Date('2026-11-30T04:42:00Z') },
+      { body: 'middle', createdAt: new Date('2026-11-30T04:12:00Z') },
+      { body: 'oldest', createdAt: new Date('2026-11-30T04:10:00Z') },
+    ];
+    for (const row of rows) {
+      await db.insert(kidMessages).values({
+        id: randomUUID(),
+        familyId: familyA,
+        kidId: alexId,
+        deviceId: alexPhone.id,
+        body: row.body,
+        createdAt: row.createdAt,
+      });
+    }
+    const conversations = await api.get('/v1/conversations', mum);
+    expect(conversations.status).toBe(200);
+    expect(conversations.body.conversations).toHaveLength(1);
+    expect(conversations.body.conversations[0].last.body).toBe('newest');
+    expect(conversations.body.conversations[0].unseen).toBe(3);
+  });
+
   it('19. Reply presets: the six in order, 11 entries 422, an empty entry 422, PUT two then GET returns them, and the other family is unchanged', async () => {
     const initial = await api.get('/v1/family/reply-presets', dad);
     expect(initial.status).toBe(200);

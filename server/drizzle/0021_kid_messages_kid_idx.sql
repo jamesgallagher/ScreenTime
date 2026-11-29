@@ -1,0 +1,1 @@
+CREATE INDEX "kid_messages_kid_created_idx" ON "kid_messages" USING btree ("kid_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);
