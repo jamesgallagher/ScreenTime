@@ -42,6 +42,7 @@ class TonightBedtimeTest {
               "parentMode": {"active": false, "endsAt": null, "byName": null},
               "pendingRequest": null,
               "activeSos": null,
+              "unreadMessages": 0,
               "apps": { "newAppApproval": false, "rules": [] }
             }
         """.trimIndent()
@@ -68,6 +69,7 @@ class TonightBedtimeTest {
               "parentMode": {"active": false, "endsAt": null, "byName": null},
               "pendingRequest": null,
               "activeSos": null,
+              "unreadMessages": 0,
               "apps": { "newAppApproval": false, "rules": [] }
             }
         """.trimIndent()
@@ -102,6 +104,7 @@ class TonightBedtimeTest {
               "parentMode": {"active": false, "endsAt": null, "byName": null},
               "pendingRequest": null,
               "activeSos": null,
+              "unreadMessages": 0,
               "apps": { "newAppApproval": false, "rules": [] }
             }
         """.trimIndent()
@@ -144,6 +147,7 @@ class TonightBedtimeTest {
               "parentMode": {"active": false, "endsAt": null, "byName": null},
               "pendingRequest": null,
               "activeSos": null,
+              "unreadMessages": 0,
               "apps": { "newAppApproval": false, "rules": [] }
             }
         """.trimIndent()
@@ -199,6 +203,7 @@ class TonightBedtimeTest {
               "parentMode": {"active": false, "endsAt": null, "byName": null},
               "pendingRequest": null,
               "activeSos": null,
+              "unreadMessages": 0,
               "apps": { "newAppApproval": false, "rules": [] }
             }
         """.trimIndent()

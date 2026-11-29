@@ -33,6 +33,7 @@ fun stateJson(
           "parentMode": {"active": false, "endsAt": null, "byName": null},
           "pendingRequest": null,
           "activeSos": null,
+          "unreadMessages": 0,
           "apps": { "newAppApproval": false, "rules": [] }
         }
     """.trimIndent()
