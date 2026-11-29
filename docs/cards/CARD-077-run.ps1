@@ -275,7 +275,8 @@ if (-not $field) { throw 'No message field on the sheet' }
 $fb = [regex]::Matches($field.bounds, '\d+') | ForEach-Object { [int]$_.Value }
 & $adb shell input tap ([int](($fb[0] + $fb[2]) / 2)) ([int](($fb[1] + $fb[3]) / 2))
 Start-Sleep -Seconds 2
-& $adb shell input text 'Home%soon'
+# %s is the space: "Home%ssoon" types "Home soon" ("Home%soon" loses the s to the escape).
+& $adb shell input text 'Home%ssoon'
 Start-Sleep -Seconds 1
 & $adb shell input keyevent KEYCODE_BACK
 Start-Sleep -Seconds 2
@@ -319,6 +320,7 @@ Write-Output "  focus: $(Focus)"
 $night12 = pnpm --silent --filter '@screentime/server' exec tsx scripts/dev-message.ts Alex Night love 2>&1
 $night12 | ForEach-Object { Write-Output "  dev-message: $_" }
 if ($LASTEXITCODE -ne 0) { throw 'dev-message Night love failed' }
+& $adb logcat -c
 # Not blocked, and the dev server has no Firebase, so only the service's idle sync - every 5 minutes - picks the
 # message up: be patient (up to 400 s). Each poll prints where it stands; the matching block when it is there.
 $dumpFound = ''
@@ -335,13 +337,21 @@ do {
         $dumpFound = $joined12
         Write-Output "  the notification is there after $age12 s:"
         $lines12 | ForEach-Object { Write-Output "  | $_" }
+        # Android 37 prints the extras as "android.title=String (Dad)"; older prints "android.title=Dad".
+        $dump12 | Where-Object { "$_" -match 'android\.(title|text)=' } | ForEach-Object { Write-Output "  | $_" }
         break
     }
-    $first12 = if ($lines12.Count -gt 0) { $lines12[0] } else { '(no au.screentime.kid lines yet)' }
-    Write-Output "  poll at $age12 s: no Night love yet; au.screentime.kid lines: $($lines12.Count) ($first12)"
-    Start-Sleep -Seconds 10
+    $records12 = @($dump12 | Where-Object { "$_" -match 'NotificationRecord\(' -and "$_" -match 'au\.screentime\.kid' })
+    $read12 = Db "select body, read_at from kid_messages where sender = 'parent' order by created_at"
+    Write-Output "  poll at $age12 s: no Night love yet; kid app notification records: $($records12.Count); db parent rows: $read12"
+    $records12 | ForEach-Object { Write-Output "  | $_" }
+    Start-Sleep -Seconds 5
 } while ((Get-Date) -lt $deadline12n)
-Check 'criterion 12: a notification with title Dad and text Night love' ($found12 -and $dumpFound.Contains('android.title=Dad') -and $dumpFound.Contains('android.text=Night love'))
+Check 'criterion 12: a notification with title Dad and text Night love' ($found12 -and ($dumpFound -match 'android\.title=(String \()?Dad') -and ($dumpFound -match 'android\.text=(String \()?Night love'))
+if (-not $found12) {
+    Write-Output '  the notification dump had no Night love; the kid app log (KidService) follows:'
+    & $adb logcat -d -s KidService:V *:S 2>&1 | Select-Object -Last 80 | ForEach-Object { Write-Output "  log| $_" }
+}
 Check 'criterion 12: the notification carries the msg: tag' ($dumpFound.Contains('msg:'))
 Shot 'card077-notification'
 Wake-Screen   # the phone sat on the launcher for minutes; make sure the screen is on before the app is opened.
@@ -368,6 +378,8 @@ do {
     Start-Sleep -Seconds 5
 } while ((Get-Date) -lt $deadline12g)
 Check 'criterion 12: the notification is cancelled once the message is read' ($gone12)
+Write-Output '  the kid app log since the Night love message (KidService):'
+& $adb logcat -d -s KidService:V *:S 2>&1 | Select-Object -Last 60 | ForEach-Object { Write-Output "  log| $_" }
 
 Write-Output '--- 9. Cleanup'
 Get-Process emulator*, qemu-system* -ErrorAction SilentlyContinue | Stop-Process -Force -Confirm:$false

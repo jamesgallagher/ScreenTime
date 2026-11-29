@@ -739,6 +739,7 @@ class KidService : Service() {
             firstMessagesFetch = false
             lastMessages = after
             val fresh = newParentMessages(before, after, first).filter { it.readAt == null }
+            Log.i(TAG, "messages: ${after.size} fetched, ${fresh.size} new, first=$first blocked=$blocked")
             if (!blocked) fresh.forEach(notifier::showParentMessage)
             if (shouldBuzz(StatusHub.status.value?.deviceWord ?: "phone", blocked, screenOn(), fresh)) buzz()
             notificationsToCancel(notifier.messageTags(), after).forEach(notifier::cancelMessage)

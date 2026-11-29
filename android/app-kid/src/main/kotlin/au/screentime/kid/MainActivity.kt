@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import au.screentime.core.ui.ScreenTimeTheme
 import au.screentime.kid.messages.OpenMessages
+import au.screentime.kid.service.KidService
 import au.screentime.kid.setup.SetupScreen
 import au.screentime.kid.setup.SetupViewModel
 
@@ -48,5 +49,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Picks up a Device Owner set while the app was open, and applies the policies again once enrolled.
         setup.refresh()
+        // The kid opened the app: sync now, so the new unreadMessages is seen and a message read here has its
+        // notification taken down without waiting for the next five-minute sync (docs/SPEC.md §12.13).
+        KidService.syncSoon(this)
     }
 }

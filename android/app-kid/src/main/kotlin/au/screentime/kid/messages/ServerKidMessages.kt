@@ -10,7 +10,6 @@ import au.screentime.core.model.api.MessagesRead
 import au.screentime.kid.ask.SendResult
 import au.screentime.kid.ask.Sender
 import au.screentime.kid.ask.withApi
-import au.screentime.kid.service.Notifier
 import java.io.IOException
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
@@ -45,9 +44,6 @@ object ServerKidMessages : KidMessagesSource {
 
     override suspend fun read(context: Context, ids: List<String>) {
         withApi(context, Unit) { api -> readWith(api, ids) }
-        // Read here: the message's notification goes now, not at the next fetch (docs/SPEC.md §12.13).
-        val notifier = Notifier(context)
-        notificationsToCancel(notifier.messageTags(), list.value).forEach(notifier::cancelMessage)
     }
 
     override suspend fun answer(context: Context, questionId: String, id: String, yes: Boolean): SendResult =
