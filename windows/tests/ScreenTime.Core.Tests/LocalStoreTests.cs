@@ -76,6 +76,7 @@ public sealed class LocalStoreTests : IDisposable
             ParentMode: new DeviceStateParentMode(false, null, null),
             PendingRequest: null,
             ActiveSos: null,
+            UnreadMessages: 0,
             Apps: new DeviceStateApps(false, []));
         store.SaveState(Alex, new CachedState("\"v8\"", state));
 

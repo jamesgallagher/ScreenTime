@@ -1,5 +1,6 @@
 import { createRoute } from '@hono/zod-openapi';
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import {
   type TimeRequest,
   TimeRequestStatus,
@@ -15,6 +16,9 @@ import { bearer, errorResponses, jsonResponse } from '../openapi.js';
 import type { createRouter } from '../router.js';
 
 type Router = ReturnType<typeof createRouter>;
+
+/** The kid message a message answers, when it answers a parent's question (§9.2). */
+const question = alias(kidMessages, 'waiting_question');
 
 const getWaitingRoute = createRoute({
   method: 'get',
@@ -101,6 +105,7 @@ async function pendingTimeRequests(tx: FamilyTx, familyId: string): Promise<Wait
     label: null,
     source: null,
     body: null,
+    answerToBody: null,
   }));
 }
 
@@ -156,6 +161,7 @@ async function pendingParentModeRequests(tx: FamilyTx): Promise<WaitingItem[]> {
     label: null,
     source: null,
     body: null,
+    answerToBody: null,
   }));
 }
 
@@ -222,6 +228,7 @@ async function heldApps(tx: FamilyTx): Promise<WaitingItem[]> {
       label,
       source,
       body: null,
+      answerToBody: null,
     };
   });
 }
@@ -238,12 +245,14 @@ async function unseenMessages(tx: FamilyTx): Promise<WaitingItem[]> {
       deviceId: kidMessages.deviceId,
       deviceName: devices.name,
       body: kidMessages.body,
+      answerToBody: question.body,
       createdAt: kidMessages.createdAt,
     })
     .from(kidMessages)
     .innerJoin(kids, eq(kids.id, kidMessages.kidId))
     .innerJoin(devices, eq(devices.id, kidMessages.deviceId))
-    .where(and(isNull(kidMessages.seenAt), isNull(kids.archivedAt)))
+    .leftJoin(question, eq(question.id, kidMessages.answerTo))
+    .where(and(eq(kidMessages.sender, 'kid'), isNull(kidMessages.seenAt), isNull(kids.archivedAt)))
     .orderBy(desc(kidMessages.createdAt), desc(kidMessages.id));
 
   const messageIds = rows.map((r) => r.id);
@@ -269,6 +278,7 @@ async function unseenMessages(tx: FamilyTx): Promise<WaitingItem[]> {
     label: null,
     source: null,
     body: r.body,
+    answerToBody: r.answerToBody ?? null,
   }));
 }
 

@@ -34,7 +34,7 @@ public class TonightBedtimeTests
              "today":{"date":"2026-10-26","grants":[],"poolSegments":[
             """ + segments + """
             ],"appUsage":[]},
-             "parentMode":{"active":false,"endsAt":null,"byName":null},"pendingRequest":null,"activeSos":null,
+             "parentMode":{"active":false,"endsAt":null,"byName":null},"pendingRequest":null,"activeSos":null,"unreadMessages":0,
              "apps":{"newAppApproval":false,"rules":[]}}
             """;
         return JsonSerializer.Deserialize<DeviceState>(json, ApiJsonContext.Default.DeviceState)!;

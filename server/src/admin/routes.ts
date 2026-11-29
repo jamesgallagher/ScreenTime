@@ -4,9 +4,9 @@ import { AdminFamily, AdminFamilyCreate, AdminFamilyCreated, Parent, ParentCreat
 import type { AppDeps } from '../app.js';
 import { requireSuperAdmin } from '../auth/guards.js';
 import { isUniqueViolation } from '../db/errors.js';
-import { families, messagePresets, parentSessions, parents } from '../db/schema.js';
+import { families, messagePresets, parentSessions, parents, replyPresets } from '../db/schema.js';
 import { ApiError } from '../errors.js';
-import { DEFAULT_MESSAGE_PRESETS, newParentCodeSecret } from '../family/secret.js';
+import { DEFAULT_MESSAGE_PRESETS, DEFAULT_REPLY_PRESETS, newParentCodeSecret } from '../family/secret.js';
 import { emailTaken, toFamily, toParent } from '../family/routes.js';
 import { bearer, errorResponses, jsonBody, jsonResponse } from '../openapi.js';
 import type { createRouter } from '../router.js';
@@ -118,6 +118,9 @@ export function registerAdminRoutes(app: Router, deps: AppDeps) {
         await tx
           .insert(messagePresets)
           .values(DEFAULT_MESSAGE_PRESETS.map((text, sort) => ({ familyId: family.id, text, sort })));
+        await tx
+          .insert(replyPresets)
+          .values(DEFAULT_REPLY_PRESETS.map((text, sort) => ({ familyId: family.id, text, sort })));
         return { family: toFamily(family), parent: toParent(parent) };
       });
       return c.json(created, 201);

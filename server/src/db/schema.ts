@@ -155,6 +155,18 @@ export const messagePresets = pgTable(
   (t) => [check('message_presets_text_length', sql`char_length(${t.text}) between 1 and 160`)],
 );
 
+/** Parents' quick replies, the same columns and rules as message_presets (docs/SPEC.md §6.1, §12.13). */
+export const replyPresets = pgTable(
+  'reply_presets',
+  {
+    id: uuid('id').primaryKey().default(sql`uuidv7()`),
+    familyId: familyId(),
+    text: text('text').notNull(),
+    sort: integer('sort').notNull().default(0),
+  },
+  (t) => [check('reply_presets_text_length', sql`char_length(${t.text}) between 1 and 160`)],
+);
+
 export const scheduleVersions = pgTable(
   'schedule_versions',
   {
@@ -328,19 +340,35 @@ export const kidMessages = pgTable(
     kidId: uuid('kid_id')
       .notNull()
       .references(() => kids.id),
-    deviceId: uuid('device_id')
-      .notNull()
-      .references(() => devices.id),
+    // Null for a parent's message: a parent sends from no device (docs/SPEC.md §12.13).
+    deviceId: uuid('device_id').references(() => devices.id),
     body: text('body').notNull(),
     // Parents replace the preset list whenever they like; old messages keep their text and lose the link.
     presetId: uuid('preset_id').references(() => messagePresets.id, { onDelete: 'set null' }),
+    /** Who sent it: 'kid' from a device, or 'parent' (docs/SPEC.md §12.13). */
+    sender: text('sender').notNull().default('kid'),
+    /** The sender, when sender is 'parent'. */
+    parentId: uuid('parent_id').references(() => parents.id),
+    /** True when a parent asks a Yes / No question; always false for a kid message. */
+    question: boolean('question').notNull().default(false),
+    /** The question a kid message answers; unique, so a question has one answer. */
+    answerTo: uuid('answer_to'),
+    /** When a kid device first showed a parent message; null until the kid reads it. */
+    readAt: ts('read_at'),
     createdAt: createdAt(),
     /** When a parent said "Got it"; null when nobody has seen it yet. */
     seenAt: ts('seen_at'),
     /** The parent who saw it; null when nobody has seen it yet. */
     seenBy: uuid('seen_by').references(() => parents.id),
   },
-  (t) => [check('kid_messages_body_length', sql`char_length(${t.body}) between 1 and 160`)],
+  (t) => [
+    check('kid_messages_body_length', sql`char_length(${t.body}) between 1 and 160`),
+    check(
+      'kid_messages_sender_pair',
+      sql`(${t.sender} = 'parent' and ${t.parentId} is not null and ${t.deviceId} is null and ${t.question} is not null) or (${t.sender} = 'kid' and ${t.deviceId} is not null and ${t.parentId} is null)`,
+    ),
+    uniqueIndex('kid_messages_answer_to_unique').on(t.answerTo),
+  ],
 );
 
 export const parentModeSessions = pgTable(

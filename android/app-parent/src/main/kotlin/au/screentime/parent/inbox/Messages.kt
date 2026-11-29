@@ -86,9 +86,9 @@ interface MessagesSource {
     suspend fun saveReplyPresets(texts: List<String>): List<String>
 }
 
-/** The app's one [MessagesSource]. Until the card wires it, it is [FakeMessages]. */
+/** The app's one [MessagesSource]. */
 object Messages {
-    var source: MessagesSource = FakeMessages
+    var source: MessagesSource = ServerMessages
 }
 
 // ---- Pure helpers, kept when the fake goes. ----

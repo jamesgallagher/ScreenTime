@@ -17,8 +17,9 @@ describe('C# API client', () => {
 
   it('has one method for every device operation and none for the parent ones', () => {
     // CARD-068 added one device operation: POST /v1/device/site-lookups. CARD-069 adds POST /v1/device/site-titles.
-    // CARD-074 adds POST /v1/device/searches.
-    expect(client.match(/^ {4}public Task/gm)).toHaveLength(22);
+    // CARD-074 adds POST /v1/device/searches. CARD-076 adds GET /v1/device/messages, POST /v1/device/messages/read
+    // and POST /v1/device/messages/{id}/answer.
+    expect(client.match(/^ {4}public Task/gm)).toHaveLength(25);
     expect(client).toContain(
       '    public Task<EnrolResponse> PostEnrolAsync(EnrolRequest body, CancellationToken cancellationToken = default) =>\n' +
         '        SendAsync(HttpMethod.Post, "v1/enrol", auth: false, body, ApiJsonContext.Default.EnrolRequest, ApiJsonContext.Default.EnrolResponse, cancellationToken);\n',

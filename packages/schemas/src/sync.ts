@@ -82,6 +82,8 @@ export const DeviceState = z
     /** The kid's pending "ask for more time" for this pool today, if any. */
     pendingRequest: z.object({ id: z.uuid(), minutes: z.int(), createdAt: z.iso.datetime() }).nullable(),
     activeSos: z.object({ id: z.uuid(), startedAt: z.iso.datetime() }).nullable(),
+    /** Parent messages to this kid with `read_at` null. */
+    unreadMessages: z.int(),
     /** The kid's app rules (docs/SPEC.md §12.4). Empty on a PC. */
     apps: z.object({
       newAppApproval: z.boolean(),

@@ -96,6 +96,7 @@ const KIND_NAME: Record<NotificationKind, string> = {
   'parent_mode.used': 'Parent mode used',
   time_request: 'Ask for more time',
   kid_message: 'Messages',
+  parent_message: 'Replies from the other parent',
   overspend: 'Offline overspend',
   'app.approval': 'New apps waiting for approval',
   'app.installed': 'New apps',
