@@ -75,7 +75,6 @@ describe.skipIf(!url)('device messages', () => {
   let otherKidId = '';
   const alexPhone = { id: '', token: '' };
   const alexPc = { id: '', token: '' };
-  const samTablet = { id: '', token: '' };
   const otherDevice = { id: '', token: '' };
 
   const phoneSocket = fakeSocket();
@@ -166,8 +165,8 @@ describe.skipIf(!url)('device messages', () => {
     otherKidId = await addKid(familyB, 'Kai');
     Object.assign(alexPhone, await addDevice(familyA, alexId, 'phone', 'Pixel 7'));
     Object.assign(alexPc, await addDevice(familyA, alexId, 'pc', 'Study PC'));
-    // The card says Sam has no devices; criterion 16 needs a device whose kid has no parent messages.
-    Object.assign(samTablet, await addDevice(familyA, samId, 'tablet', 'Sam Tablet'));
+    // The card's fixed inputs: Sam has no devices. The other family's device stands in
+    // for a kid with no parent messages (criterion 16) and for another kid's id.
     Object.assign(otherDevice, await addDevice(familyB, otherKidId, 'phone', 'Kai Phone'));
 
     hub.add(alexPhone.id, phoneSocket.socket);
@@ -258,7 +257,6 @@ describe.skipIf(!url)('device messages', () => {
     const pcOne = await kidSend(alexPc, 'PC one');
     const dadOne = await parentSend(dad, alexId, 'Dad one');
     const mumOne = await parentSend(mum, alexId, 'Mum one');
-    const samOne = await kidSend(samTablet, 'Sam one');
     const otherOne = await kidSend(otherDevice, 'Other one');
 
     const res = await api.get('/v1/device/messages', alexPhone.token);
@@ -278,10 +276,9 @@ describe.skipIf(!url)('device messages', () => {
     expect(messages.find((m) => m.id === dadOne)).toMatchObject({ sender: 'parent', deviceName: null, byName: 'Dad' });
     expect(messages.find((m) => m.id === mumOne)).toMatchObject({ sender: 'parent', deviceName: null, byName: 'Mum' });
 
-    // Never Sam's or another family's.
+    // Never another family's.
     const ids = messages.map((m) => m.id);
     expect(ids).toHaveLength(4);
-    expect(ids).not.toContain(samOne);
     expect(ids).not.toContain(otherOne);
 
     // Newest first.
@@ -302,7 +299,7 @@ describe.skipIf(!url)('device messages', () => {
   it('15 — reading marks readAt once, skips other ids, and tells the other device only', async () => {
     const p1 = await parentSend(dad, alexId, 'Read me');
     const kidMessage = await kidSend(alexPhone, 'Kid message');
-    const samMessage = await kidSend(samTablet, 'Sam message');
+    const otherMessage = await kidSend(otherDevice, 'Another kid message');
     phoneSocket.sent.length = 0;
     pcSocket.sent.length = 0;
 
@@ -313,8 +310,10 @@ describe.skipIf(!url)('device messages', () => {
     const firstReadAt = parents.body.messages.find((m: { id: string }) => m.id === p1).readAt;
     expect(firstReadAt).not.toBeNull();
 
-    // The other device is told by WebSocket; the device that read is not.
-    expect(changedFrames(pcSocket).length).toBeGreaterThan(0);
+    // The other device is told by WebSocket (no messageId); the device that read is not.
+    const readPcFrames = changedFrames(pcSocket);
+    expect(readPcFrames).toHaveLength(1);
+    expect(readPcFrames[0]?.data).toMatchObject({ messageId: null });
     expect(changedFrames(phoneSocket)).toHaveLength(0);
 
     // Reading it again does not move readAt and sends nothing.
@@ -330,12 +329,12 @@ describe.skipIf(!url)('device messages', () => {
     // A kid message id and another kid's id are skipped, and the call is still 204.
     phoneSocket.sent.length = 0;
     pcSocket.sent.length = 0;
-    const skipped = await api.post('/v1/device/messages/read', alexPhone.token, { ids: [kidMessage, samMessage] });
+    const skipped = await api.post('/v1/device/messages/read', alexPhone.token, { ids: [kidMessage, otherMessage] });
     expect(skipped.status).toBe(204);
     const [kidRow] = await db.select().from(kidMessages).where(eq(kidMessages.id, kidMessage));
     expect(kidRow?.readAt).toBeNull();
-    const [samRow] = await db.select().from(kidMessages).where(eq(kidMessages.id, samMessage));
-    expect(samRow?.readAt).toBeNull();
+    const [otherRow] = await db.select().from(kidMessages).where(eq(kidMessages.id, otherMessage));
+    expect(otherRow?.readAt).toBeNull();
     expect(changedFrames(pcSocket)).toHaveLength(0);
     expect(changedFrames(phoneSocket)).toHaveLength(0);
   });
@@ -360,10 +359,10 @@ describe.skipIf(!url)('device messages', () => {
     expect(after.body.unreadMessages).toBe(0);
     expect(after.etag).not.toBe(before.etag);
 
-    // A device whose kid has no parent messages.
-    const sam = await state(samTablet.token);
-    expect(sam.status).toBe(200);
-    expect(sam.body.unreadMessages).toBe(0);
+    // A device whose kid has no parent messages: family B's device (Kai).
+    const other = await state(otherDevice.token);
+    expect(other.status).toBe(200);
+    expect(other.body.unreadMessages).toBe(0);
   });
 
   it('17 — a kid may send 20 messages in 10 minutes, the 21st is 429, a repeat is 200, and old rows free it', async () => {
@@ -380,7 +379,7 @@ describe.skipIf(!url)('device messages', () => {
       expect(res.status).toBe(201);
       ids.push(id);
     }
-    const twentieth = ids[19]!;
+    const twentieth = ids.at(-1)!;
 
     // The 21st is refused with the card's words.
     const refused = await api.post('/v1/device/messages', alexPhone.token, { id: randomUUID(), body: 'One too many' });
@@ -404,10 +403,10 @@ describe.skipIf(!url)('device messages', () => {
     const res = await api.post('/v1/device/messages', alexPhone.token, { id: randomUUID(), body: 'From the phone' });
     expect(res.status).toBe(201);
 
-    expect(changedFrames(pcSocket).length).toBeGreaterThan(0);
-    // Docs/SPEC.md §10: a kid-send frame carries `messageId: null`. The type is what this checks.
-    const pcFrames = pcSocket.sent.map((data) => JSON.parse(data) as Envelope);
-    expect(pcFrames.some((envelope) => envelope.type === 'messages_changed')).toBe(true);
+    const pcFrames = changedFrames(pcSocket);
+    expect(pcFrames).toHaveLength(1);
+    // Docs/SPEC.md §10: a kid-send frame carries `messageId: null`.
+    expect(pcFrames[0]?.data).toMatchObject({ messageId: null });
     expect(changedFrames(phoneSocket)).toHaveLength(0);
     expect(phoneSocket.sent).toHaveLength(0);
   });

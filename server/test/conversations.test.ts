@@ -222,8 +222,8 @@ describe.skipIf(!url)('messages both ways (CARD-076 criteria 3 to 11 and 19)', (
     clearRecordings();
     const again = await api.post('/v1/messages', dad, { id, kidId: alexId, body: 'Calling now' });
     expect(again.status).toBe(200);
-    expect(again.body.id).toBe(id);
-    expect(again.body.body).toBe('Calling now');
+    // The whole repeated message is the same row, not just its id and body.
+    expect(again.body).toEqual(res.body);
     expect(sent).toHaveLength(0);
     expect(phoneSocket.sent).toHaveLength(0);
     expect(pcSocket.sent).toHaveLength(0);
@@ -323,11 +323,21 @@ describe.skipIf(!url)('messages both ways (CARD-076 criteria 3 to 11 and 19)', (
     await sendKid(alexPhone, 'One');
     await sendKid(alexPhone, 'Two');
 
+    clearRecordings();
     const first = await api.post(`/v1/kids/${alexId}/messages/seen`, mum);
     expect(first.status).toBe(200);
     expect(first.body).toEqual({ seen: 2 });
     const eventsAfterFirst = await db.select().from(events).where(eq(events.kind, 'kid_message.seen'));
     expect(eventsAfterFirst).toHaveLength(2);
+
+    // The kid's devices are told by WebSocket that messages changed, with no messageId.
+    const phoneAfterSeen = framesOfType(phoneSocket.sent, 'messages_changed');
+    expect(phoneAfterSeen).toHaveLength(1);
+    expect(phoneAfterSeen[0]?.data).toMatchObject({ messageId: null });
+    const pcAfterSeen = framesOfType(pcSocket.sent, 'messages_changed');
+    expect(pcAfterSeen).toHaveLength(1);
+    expect(pcAfterSeen[0]?.data).toMatchObject({ messageId: null });
+    expect(pushesOfType('messages_changed')).toHaveLength(0);
 
     const again = await api.post(`/v1/kids/${alexId}/messages/seen`, mum);
     expect(again.status).toBe(200);
@@ -346,8 +356,18 @@ describe.skipIf(!url)('messages both ways (CARD-076 criteria 3 to 11 and 19)', (
     const firstId = await sendKid(alexPhone, 'First');
     await sendKid(alexPhone, 'Second');
 
+    clearRecordings();
     const res = await api.post(`/v1/messages/${firstId}/seen`, mum);
     expect(res.status).toBe(200);
+
+    // The kid's devices are told by WebSocket that messages changed, with no messageId.
+    const phoneAfterSeen = framesOfType(phoneSocket.sent, 'messages_changed');
+    expect(phoneAfterSeen).toHaveLength(1);
+    expect(phoneAfterSeen[0]?.data).toMatchObject({ messageId: null });
+    const pcAfterSeen = framesOfType(pcSocket.sent, 'messages_changed');
+    expect(pcAfterSeen).toHaveLength(1);
+    expect(pcAfterSeen[0]?.data).toMatchObject({ messageId: null });
+    expect(pushesOfType('messages_changed')).toHaveLength(0);
 
     const list = await api.get(`/v1/messages?kidId=${alexId}`, mum);
     const kidMessagesList = list.body.messages.filter((m: { sender: string }) => m.sender === 'kid');

@@ -3,6 +3,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { DeviceMessage, KidMessage } from '@screentime/schemas';
 import type { FamilyTx } from '../db/family.js';
 import { devices, events, kidMessages, kids, parents } from '../db/schema.js';
+import { ApiError } from '../errors.js';
 
 /** The parents joined twice: the one who wrote the message, and the one who saw it. */
 const senderParent = alias(parents, 'sender_parent');
@@ -129,4 +130,27 @@ export async function markKidMessagesSeen(
     );
   }
   return marked.length;
+}
+
+/**
+ * A kid sends at most 20 messages in any 10 minutes, counted over all their devices from
+ * `created_at` (docs/SPEC.md §12.13). Call it inside the insert's transaction, after any stored-id
+ * idempotency check: the advisory lock serialises two devices of the kid counting at the same
+ * moment, and being transaction-scoped it releases at commit or rollback. The 21st throws
+ * 429 `rate_limited`.
+ */
+export async function assertKidCanSend(tx: FamilyTx, kidId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${kidId}))`);
+  const [recent] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(kidMessages)
+    .where(
+      and(
+        eq(kidMessages.kidId, kidId),
+        eq(kidMessages.sender, 'kid'),
+        sql`${kidMessages.createdAt} > now() - interval '10 minutes'`,
+      ),
+    );
+  if ((recent?.n ?? 0) >= 20)
+    throw new ApiError('rate_limited', "That's a lot of messages. Try again in a few minutes.");
 }

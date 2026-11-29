@@ -255,12 +255,18 @@ describe.skipIf(!url)('messages both ways migration', () => {
   });
 
   it('every existing family gets the six reply presets from the migration, in order', async () => {
-    const [family] = await db
+    // Two families that look pre-migration: inserted directly, then their presets removed.
+    const [first, second] = await db
       .insert(families)
-      .values({ name: 'Gallaghers', timezone: 'Australia/Sydney', parentCodeSecret: 'AAAABBBBCCCCDDDD' })
+      .values([
+        { name: 'Gallaghers', timezone: 'Australia/Sydney', parentCodeSecret: 'AAAABBBBCCCCDDDD' },
+        { name: 'Existing Two', timezone: 'Australia/Sydney', parentCodeSecret: 'EEEEFFFFGGGGHHHH' },
+      ])
       .returning();
-    const existingFamilyId = family?.id ?? '';
-    await pool.query('DELETE FROM reply_presets WHERE family_id = $1', [existingFamilyId]);
+    const existingFamilyIds = [first?.id ?? '', second?.id ?? ''];
+    for (const existingFamilyId of existingFamilyIds) {
+      await pool.query('DELETE FROM reply_presets WHERE family_id = $1', [existingFamilyId]);
+    }
 
     const file = await readFile(new URL('../drizzle/0020_messages_both_ways.sql', import.meta.url), 'utf8');
     const statement = file
@@ -270,11 +276,14 @@ describe.skipIf(!url)('messages both ways migration', () => {
     if (!statement) throw new Error('the migration has no INSERT INTO reply_presets statement');
     await pool.query(statement);
 
-    const result = await pool.query<{ text: string }>(
-      'SELECT text FROM reply_presets WHERE family_id = $1 ORDER BY sort, id',
-      [existingFamilyId],
-    );
-    expect(result.rows.map((row) => row.text)).toEqual(presets);
+    // Both families get exactly the six texts, in order.
+    for (const existingFamilyId of existingFamilyIds) {
+      const result = await pool.query<{ text: string }>(
+        'SELECT text FROM reply_presets WHERE family_id = $1 ORDER BY sort, id',
+        [existingFamilyId],
+      );
+      expect(result.rows.map((row) => row.text)).toEqual(presets);
+    }
   });
 
   it('a family created after the migration gets the same six', async () => {

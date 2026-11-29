@@ -8459,7 +8459,7 @@
           "messages"
         ],
         "summary": "Mark the kid's unseen messages seen",
-        "description": "Marks every unseen kid message of that kid seen, one `kid_message.seen` event each, first wins. No push is sent (docs/SPEC.md §12.13).",
+        "description": "Marks every unseen kid message of that kid seen, one `kid_message.seen` event each, first wins. When it marks any, tells every device of the kid by WebSocket only, no FCM (docs/SPEC.md §10, §12.13).",
         "security": [
           {
             "bearerAuth": []
@@ -8536,7 +8536,7 @@
           "messages"
         ],
         "summary": "Mark a kid message as seen",
-        "description": "Marks every unseen kid message of the message’s kid seen (CARD-062, and from 12.13 all of them), one `kid_message.seen` event each, first wins. A repeat call marks nothing new and returns the stored message. No push is sent.",
+        "description": "Marks every unseen kid message of the message’s kid seen (CARD-062, and from 12.13 all of them), one `kid_message.seen` event each, first wins. A repeat call marks nothing new and returns the stored message. When it marks any, tells every device of the kid by WebSocket only, no FCM (docs/SPEC.md §10).",
         "security": [
           {
             "bearerAuth": []
@@ -8662,7 +8662,7 @@
           "device"
         ],
         "summary": "Answer a parent’s Yes / No question",
-        "description": "The question is the path `id`; the body `id` is the answer message’s own id. Stores the kid’s \"Yes\" or \"No\" as a kid message answering the question and marks the question read. Not a question of this kid → 404. Already answered → 409 with the stored answer. The same answer `id` again → 200 (docs/SPEC.md §9.3, §12.13).",
+        "description": "The question is the path `id`; the body `id` is the answer message’s own id. Stores the kid’s \"Yes\" or \"No\" as a kid message answering the question and marks the question read. Not a question of this kid → 404. Already answered → 409 with the stored answer. The same answer `id` again → 200. The answer is a kid message, so the kid’s 10-minute rate limit applies: the 21st → 429 (docs/SPEC.md §9.3, §12.13).",
         "security": [
           {
             "deviceAuth": []
@@ -8742,6 +8742,16 @@
           },
           "422": {
             "description": "The request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts. Try again later.",
             "content": {
               "application/json": {
                 "schema": {

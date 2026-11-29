@@ -24,7 +24,7 @@ import { findKid } from '../kids/routes.js';
 import { notifyParents, sendToDevices } from '../notify/dispatch.js';
 import { bearer, deviceBearer, errorResponses, jsonBody, jsonResponse } from '../openapi.js';
 import type { createRouter } from '../router.js';
-import { markKidMessagesSeen, selectDeviceMessages, selectMessages } from './rows.js';
+import { assertKidCanSend, markKidMessagesSeen, selectDeviceMessages, selectMessages } from './rows.js';
 
 type Router = ReturnType<typeof createRouter>;
 
@@ -99,7 +99,7 @@ const kidSeenRoute = createRoute({
   summary: "Mark the kid's unseen messages seen",
   description:
     'Marks every unseen kid message of that kid seen, one `kid_message.seen` event each, first wins. ' +
-      'No push is sent (docs/SPEC.md §12.13).',
+      'When it marks any, tells every device of the kid by WebSocket only, no FCM (docs/SPEC.md §10, §12.13).',
   security: bearer,
   request: { params: z.object({ kidId: z.uuid() }) },
   responses: { 200: jsonResponse('How many messages were marked.', MessagesSeen), ...errorResponses(401, 403, 404, 422) },
@@ -113,7 +113,7 @@ const seenMessageRoute = createRoute({
   description:
     'Marks every unseen kid message of the message’s kid seen (CARD-062, and from 12.13 all of them), ' +
       'one `kid_message.seen` event each, first wins. A repeat call marks nothing new and returns the ' +
-      'stored message. No push is sent.',
+      'stored message. When it marks any, tells every device of the kid by WebSocket only, no FCM (docs/SPEC.md §10).',
   security: bearer,
   request: { params: z.object({ id: z.uuid() }) },
   responses: { 200: jsonResponse('The message.', KidMessage), ...errorResponses(401, 403, 404, 422) },
@@ -162,13 +162,14 @@ const answerQuestionRoute = createRoute({
     'The question is the path `id`; the body `id` is the answer message’s own id. Stores the kid’s ' +
     '"Yes" or "No" as a kid message answering the question and marks the question read. Not a ' +
     'question of this kid → 404. Already answered → 409 with the stored answer. The same answer ' +
-    '`id` again → 200 (docs/SPEC.md §9.3, §12.13).',
+    '`id` again → 200. The answer is a kid message, so the kid’s 10-minute rate limit applies: the ' +
+    '21st → 429 (docs/SPEC.md §9.3, §12.13).',
   security: deviceBearer,
   request: { params: z.object({ id: z.uuid() }), body: jsonBody(MessageAnswer) },
   responses: {
     201: jsonResponse('The answer.', DeviceMessage),
     200: jsonResponse('Already answered with this id.', DeviceMessage),
-    ...errorResponses(401, 404, 409, 422),
+    ...errorResponses(401, 404, 409, 422, 429),
   },
 });
 
@@ -186,20 +187,9 @@ export function registerMessageRoutes(app: Router, deps: AppDeps) {
         const [message] = await selectMessages(tx, eq(kidMessages.id, body.id));
         return { message, eventId: null };
       }
-      // The rate limit is per kid over all their devices, not per device (docs/SPEC.md §12.13). A repeat
-      // of a stored id above is not counted and never rate limited.
-      const [recent] = await tx
-        .select({ n: sql<number>`count(*)::int` })
-        .from(kidMessages)
-        .where(
-          and(
-            eq(kidMessages.kidId, kidId),
-            eq(kidMessages.sender, 'kid'),
-            sql`${kidMessages.createdAt} > now() - interval '10 minutes'`,
-          ),
-        );
-      if ((recent?.n ?? 0) >= 20)
-        throw new ApiError('rate_limited', "That's a lot of messages. Try again in a few minutes.");
+      // The rate limit is per kid over all their devices, not per device (docs/SPEC.md §12.13). A
+      // repeat of a stored id above is not counted and never rate limited.
+      await assertKidCanSend(tx, kidId);
       // Parents may have changed the presets since the device last synced: the text is what counts.
       let presetId: string | null = null;
       if (body.presetId) {
@@ -368,23 +358,45 @@ export function registerMessageRoutes(app: Router, deps: AppDeps) {
       const [parent] = await tx.select({ name: parents.displayName }).from(parents).where(eq(parents.id, parentId));
       return markKidMessagesSeen(tx, familyId, kidId, parentId, parent?.name ?? null);
     });
+    if (seen > 0) {
+      // After the commit, by WebSocket only: a parent saw the kid's messages, so every device of
+      // the kid refetches — a parent did it, so no device is excluded (docs/SPEC.md §10).
+      await sendToDevices(
+        deps,
+        familyId,
+        { kidId },
+        { v: 1, type: 'messages_changed', at: new Date().toISOString(), data: { messageId: null } },
+        null,
+      );
+    }
     return c.json({ seen }, 200);
   });
 
   app.openapi(seenMessageRoute, async (c) => {
     const { familyId, parentId } = await requireFamilyParent(c, db, config.jwtSecret);
     const { id } = c.req.valid('param');
-    const message = await withFamily(db, familyId, async (tx) => {
+    const { message, seen } = await withFamily(db, familyId, async (tx) => {
       const [before] = await selectMessages(tx, eq(kidMessages.id, id));
       if (!before) throw new ApiError('not_found', 'No such message in your family.');
       const [parent] = await tx.select({ name: parents.displayName }).from(parents).where(eq(parents.id, parentId));
       // From 12.13 this marks every unseen kid message of that kid, not just this one: the one UPDATE
       // inside makes it first-wins, so a repeat call marks nothing new and a race writes each row once.
-      await markKidMessagesSeen(tx, familyId, before.kidId, parentId, parent?.name ?? null);
+      const seen = await markKidMessagesSeen(tx, familyId, before.kidId, parentId, parent?.name ?? null);
       const [after] = await selectMessages(tx, eq(kidMessages.id, id));
       if (!after) throw new Error('message vanished after update');
-      return after;
+      return { message: after, seen };
     });
+    if (seen > 0) {
+      // After the commit, by WebSocket only: a parent saw the kid's messages, so every device of
+      // the kid refetches — a parent did it, so no device is excluded (docs/SPEC.md §10).
+      await sendToDevices(
+        deps,
+        familyId,
+        { kidId: message.kidId },
+        { v: 1, type: 'messages_changed', at: new Date().toISOString(), data: { messageId: null } },
+        null,
+      );
+    }
     return c.json(message, 200);
   });
 
@@ -474,6 +486,9 @@ export function registerMessageRoutes(app: Router, deps: AppDeps) {
           if (!message) throw new Error('answer vanished');
           return { message, eventId: null };
         }
+        // The answer is a kid message, so the kid's rate limit applies (docs/SPEC.md §12.13); the
+        // already-answered checks above still win over it, and a stored answer id is never limited.
+        await assertKidCanSend(tx, kidId);
         const [row] = await tx
           .insert(kidMessages)
           .values({

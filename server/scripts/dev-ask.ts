@@ -67,10 +67,20 @@ async function get(path: string, token: string): Promise<unknown> {
   return response.json();
 }
 
-/** The kid's whole conversation as this device sees it, newest first. */
+/** The kid's whole conversation as this device sees it, newest first, following `nextBefore` through every page. */
 async function deviceMessages(token: string): Promise<DeviceMessage[]> {
-  const page = (await get('/v1/device/messages?limit=100', token)) as DeviceMessagePage;
-  return page.messages;
+  const all: DeviceMessage[] = [];
+  let before: string | null = null;
+  // A page is 100 messages at most; stop after 50 pages so a server bug cannot loop here forever.
+  for (let page = 0; page < 50; page++) {
+    const query = before ? `&before=${encodeURIComponent(before)}` : '';
+    const body = (await get(`/v1/device/messages?limit=100${query}`, token)) as DeviceMessagePage;
+    all.push(...body.messages);
+    if (body.nextBefore === null || body.messages.length === 0 || body.nextBefore === before) return all;
+    before = body.nextBefore;
+  }
+  console.error(`Stopped after 50 pages: the conversation has at least ${all.length} messages.`);
+  return all;
 }
 
 const { db, pool } = createDb(databaseUrl);
@@ -140,7 +150,10 @@ try {
     if (ids.length === 0) {
       console.log(`No parent messages for ${kid.name} to read.`);
     } else {
-      await post('/v1/device/messages/read', { ids }, enrolled.deviceToken);
+      // The route takes at most 100 ids at a time, so read a long conversation in batches.
+      for (let i = 0; i < ids.length; i += 100) {
+        await post('/v1/device/messages/read', { ids: ids.slice(i, i + 100) }, enrolled.deviceToken);
+      }
       console.log(`${kid.name} read ${ids.length} parent message${ids.length === 1 ? '' : 's'} from "${phone}".`);
     }
   } else if (conversation) {
