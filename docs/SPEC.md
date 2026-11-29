@@ -15,7 +15,7 @@ Markers used below:
 
 1. Product summary
 2. Household and devices (v1)
-3. Requirements decisions (interview log Q1 to Q42)
+3. Requirements decisions (interview log Q1 to Q45)
 4. System architecture
 5. Repository layout
 6. Data model
@@ -107,6 +107,7 @@ These are James's answers from the requirements interview (22 Oct 2026). Section
 | Q42 | (20 Nov 2026) **Websites**: which sites a kid or shared device visited, in any browser and in private windows, as a separate report; system level only (Android Device Owner network logging so Bark keeps its VPN, the Windows DNS log, browser policies and window titles), no extensions; classified by the family's local LLM; raw lookups 90 days, daily per-site totals forever; no alerts or blocking yet. | 12.10 |
 | Q43 | (25 Nov 2026) **Searches**: every complete search a kid or shared device sent, in private windows too, as its own Reports tab next to Apps and Websites (Day / Week / Month, all devices or one), kept forever; Android through an accessibility service in ST Kid (Chrome, the Google app, YouTube), PCs from the browser window titles; only sent searches, no alerts yet. Every report opens on Day. | 12.12 |
 | Q44 | (28 Nov 2026) **The parent web app and the Android parent app keep feature parity.** Anything a parent can see or do in one can be done in the other; a new parent feature is designed, built and checked in both. Reports (Apps, Websites, Searches) come to the parent app as a fifth tab (CARD-075). | 12.9, 16.6 |
+| Q45 | (30 Nov 2026) **Messages both ways.** One conversation per kid or shared device, shared by both parents. A parent replies from Waiting for you, the notification or the conversation, or starts a message from Today, with quick replies and optional Yes / No questions. The kid reads and answers on any device, locked or not: a calm card on the block screen and main screen, a Messages screen (a sheet while locked) and a tray window on PCs. Never takes over the screen. Both parent apps (Q44). | 12.13 |
 | Future | School-hours blocks, a cooldown between time requests, app allowlists. | 18 |
 
 Also decided in research (22 Oct 2026): the tech stack in section 4, the sync design in section 8, Device Owner with Lock Task for Android, and a LocalSystem service plus tray helper for Windows.
@@ -223,6 +224,8 @@ Every family-owned table (all except `otp_codes`) has `family_id` and a row-leve
 
 **message_presets** (Q29): `id`, `family_id`, `text` (max 160), `sort`. At most 10 per family. Seeded on family creation with: "Can I have more time?", "I'm done, you can lock it", "Can you call me?", "I'm on my way home", "I need help with homework".
 
+**reply_presets** (Q45, 12.13): parents' quick replies, the same columns and rules as `message_presets`, RLS like every family table. Seeded on family creation (and by the migration, for every family) with: "OK", "Calling now", "On my way", "Dinner's ready", "Time to wrap up", "Love you". Never sent to devices.
+
 **schedule_versions** (Q21, append only): `id`, `family_id`, `kid_id`, `version` (int, increments per kid), `warn1_min` (default 15), `warn2_min` (default 5), `days` (jsonb, exactly 7 entries, ISO weekday 1 = Monday to 7 = Sunday), `created_by`, `created_at`. The current schedule is the highest version.
 
 ```json
@@ -242,7 +245,7 @@ A Windows device row is one PC **plus** one Windows user account (Q10). Pools an
 
 **time_requests** (Q25): `id` (client generated), `family_id`, `kid_id`, `device_id`, `pool`, `minutes` (15, 30 or 60), `reason` (nullable, max 160), `status` (`pending` | `approved` | `denied` | `expired`), `created_at`, `resolved_by`, `resolved_at`, `grant_id`. Pending requests expire at local midnight: the server marks them `expired` before it lists or answers requests or takes a new one. A kid has at most one pending request per pool.
 
-**kid_messages** (Q29): `id` (client generated), `family_id`, `kid_id`, `device_id`, `body` (max 160), `preset_id` (nullable; set to null when the preset is deleted, the body keeps the text), `created_at`.
+**kid_messages** (Q29): `id` (client generated), `family_id`, `kid_id`, `device_id`, `body` (max 160), `preset_id` (nullable; set to null when the preset is deleted, the body keeps the text), `created_at`. CARD-062 added `seen_at` and `seen_by` (a parent saw a kid message). Both directions from Q45 (12.13): `sender` (`kid` | `parent`, default `kid`), `parent_id` (set for `parent`), `device_id` (nullable; null for `parent`), `question` (bool, default false, `parent` only), `answer_to` (nullable, unique: the question a kid message answers), `read_at` (`parent` only: first shown on a kid device). A CHECK keeps the pairs right: `parent` has `parent_id` and no `device_id`, `kid` the other way round.
 
 **parent_mode_sessions** (Q15): `id`, `family_id`, `kid_id`, `device_id`, `method` (`push` | `code` | `remote`), `requested_at`, `approved_by` (nullable for `code`), `duration_min` (2, 5, 15, 60, or null = indefinite), `started_at`, `ends_at` (null = indefinite), `ended_at`, `ended_by`.
 
@@ -485,9 +488,13 @@ Two kinds of caller: **parent** (Bearer access token from OTP login) and **devic
 | POST | `/v1/requests/{id}/deny` | → 200 request. Already answered or expired → 409 |
 | POST | `/v1/parent-mode-requests/{id}/approve` | `{ durationMin }` → 200 session, parent mode on. Already answered or expired → 409 |
 | POST | `/v1/parent-mode-requests/{id}/deny` | → 200 session, status `denied`. Already answered or expired → 409 |
-| GET | `/v1/messages?kidId=&before=&limit=` | `{ messages, nextBefore }`, newest first, archived kids included. Each `{ id, kidId, kidName, deviceId, deviceName, body, presetId, createdAt, seenAt, seenByName }`. Paged like `/v1/events` |
-| POST | `/v1/messages/{id}/seen` | a parent has read the message, for the whole family → 200 message. The first time writes `seen_at`, `seen_by` and the history-only event `kid_message.seen` `{ messageId, byName }`; again → 200, unchanged, no event. Another family's or unknown → 404 (CARD-062) |
-| GET | `/v1/waiting` | `{ items }`: everything a kid is waiting on, newest first, at most 100, archived kids left out: pending time requests, pending parent-mode requests, held apps and unseen messages. Each item is flat: `{ kind, id, eventId, at, kidId, kidName, deviceId, deviceName, request, expiresAt, package, label, source, body }`, the kind-specific fields null for other kinds. `kind` is `time_request` (`request` set), `parent_mode_request` (`expiresAt`), `app_approval` (`id` = `<kidId>:<package>`, `package`, `label`, `source`) or `kid_message` (`body`). `eventId` is the event whose push made the notification (CARD-062) |
+| GET | `/v1/messages?kidId=&before=&limit=` | `{ messages, nextBefore }`, newest first, archived kids included, both directions (12.13). Each `{ id, kidId, kidName, sender, deviceId, deviceName, byName, body, presetId, question, answerTo, answer, createdAt, seenAt, seenByName, readAt }`: `sender` `kid` or `parent`; `byName` the parent for `parent` (else null); `deviceId`/`deviceName` null for `parent`; `answer` on a question, the kid's answer body or null; `readAt` for `parent` only. Paged like `/v1/events` |
+| POST | `/v1/messages` | `{ id, kidId, body, question? }` → 201 message, a parent's message to a kid or shared device (12.13). `body` 1 to 160 characters after trimming. Also marks every unseen message of that kid seen (as below). Writes `parent_message` `{ messageId, kidId, body, question, byName }` and sends `messages_changed` to every device of the kid. Archived or another family's kid → 404. Same `id` again → 200 |
+| GET | `/v1/conversations` | `{ conversations }`: one per kid or shared device that is not archived and has any message, newest message first. Each `{ kidId, kidName, kidKind, last: <message>, unseen }`, `unseen` the kid's messages not yet seen (12.13) |
+| POST | `/v1/kids/{kidId}/messages/seen` | marks every unseen kid message of that kid seen → `{ seen }` (how many). One `kid_message.seen` per message it marks, first wins. Archived or another family's kid → 404 (12.13) |
+| POST | `/v1/messages/{id}/seen` | a parent has read the message, for the whole family → 200 message. The first time writes `seen_at`, `seen_by` and the history-only event `kid_message.seen` `{ messageId, byName }`; again → 200, unchanged, no event. Another family's or unknown → 404 (CARD-062). From 12.13 it also marks the kid's other unseen messages, as the route above |
+| GET / PUT | `/v1/family/reply-presets` | parents' quick replies, whole list replaced on PUT, as message presets (12.13) |
+| GET | `/v1/waiting` | `{ items }`: everything a kid is waiting on, newest first, at most 100, archived kids left out: pending time requests, pending parent-mode requests, held apps and unseen messages. Each item is flat: `{ kind, id, eventId, at, kidId, kidName, deviceId, deviceName, request, expiresAt, package, label, source, body }`, the kind-specific fields null for other kinds. `kind` is `time_request` (`request` set), `parent_mode_request` (`expiresAt`), `app_approval` (`id` = `<kidId>:<package>`, `package`, `label`, `source`) or `kid_message` (`body`, and `answerToBody`: the question's body when the message answers one, else null, 12.13). `eventId` is the event whose push made the notification (CARD-062) |
 | GET | `/v1/events?kidId=&kind=&before=&limit=` | `{ events, nextBefore }`, newest first, every kind (muted ones too), archived kids included. Each event `{ id, kind, at, kidId, kidName, deviceId, deviceName, payload }`. `kind` matches the event kind or its start (`sos` matches `sos.started`). `limit` 1 to 100, default 50. Next page: `before` = `nextBefore` (null on the last page) |
 | GET | `/v1/sos?active=&kidId=&limit=` | SOS alerts, newest first, archived kids included. Each `{ id, kidId, kidName, deviceId, deviceName, status, startedAt, autoStopAt, endedAt, endedBy, endedByName, lastLocation, acks }`. `status` `active` or `ended`; `endedBy` `kid`, `parent` or `auto` (ran out: `endedAt` = `autoStopAt`). `acks` `[{ parentId, byName, at }]` oldest first. `active` `true` or `false`; `limit` 1 to 100, default 50 |
 | GET | `/v1/sos/{id}` | the SOS plus `locations` (every position, oldest first). The parent app reads it every 30 s while the SOS screen is open: positions are not pushed |
@@ -543,7 +550,10 @@ Extend bedtime tonight (section 7.5):
 | POST | `/v1/device/events` | `{ events: [{ id, kind, at, payload? }] }` 1 to 50 tamper events (section 14) → 204. `kind` one of `tamper.clock`, `tamper.timezone`, `tamper.tray_killed`, `tamper.policy`, `tamper.call_blocked`; `at` with offset, stored as `least(at, now())`; `payload` up to 10 flat fields (string ≤ 200, number, boolean, null). An id already stored is skipped. Parents get one push per kind per upload (the newest) |
 | PUT | `/v1/device/push-token` | `{ fcmToken \| null }` (Android) → 204. The same token is taken off any other device |
 | POST | `/v1/device/time-requests` | `{ id, minutes, reason? }` → 201 request (shape of `/v1/requests`). `minutes` 15, 30 or 60, `reason` 1 to 160 characters. For the device's pool. While the kid has a pending request for that pool → 409. Same `id` again → 200 |
-| POST | `/v1/device/messages` | `{ id, body, presetId? }` → 201 message (shape of `/v1/messages`). `body` 1 to 160 characters. A `presetId` that no longer exists is stored as null. Same `id` again → 200 |
+| POST | `/v1/device/messages` | `{ id, body, presetId? }` → 201 message (shape of `/v1/messages`). `body` 1 to 160 characters. A `presetId` that no longer exists is stored as null. Same `id` again → 200. From 12.13: the 21st message of a kid in 10 minutes → 429; sends `messages_changed` to the kid's other devices |
+| GET | `/v1/device/messages?before=&limit=` | the kid's whole conversation, both directions, from every device of the kid: `{ messages, nextBefore }`, newest first, each `{ id, sender, byName, deviceName, body, question, answerTo, answer, createdAt, seenByName, readAt }`. `limit` 1 to 100, default 50 (12.13) |
+| POST | `/v1/device/messages/read` | `{ ids }` 1 to 100 parent messages shown on screen → 204. Sets `read_at` the first time; ids that are not this kid's, or not parent messages, are skipped. Sends `messages_changed` to the kid's other devices when anything changed (12.13) |
+| POST | `/v1/device/messages/{id}/answer` | `{ id, answer }`, `answer` `yes` or `no` → 201 kid message with body "Yes" or "No" and `answerTo` set; also marks the question read. Not a question of this kid → 404; already answered → 409 with the stored answer. Same answer `id` again → 200. Raises `kid_message` like any kid message (12.13) |
 | POST | `/v1/device/parent-mode-requests` | `{ id }` → 201 session, status `pending`. Waits 10 min for a parent; a newer request from the same device expires older ones. Parent mode already on → 409. Same `id` again → 200 |
 | POST | `/v1/device/parent-mode` | `{ id, durationMin, startedAt }`: parent mode the device started after a correct parent code (maybe offline) → 201 session, method `code`. A `startedAt` in the future counts as now. Ends any other parent mode on the device. Same `id` again → 200 |
 | POST | `/v1/device/parent-mode/end` | kid device "End now" button → 204 (nothing on is fine) |
@@ -586,9 +596,12 @@ Device state snapshot:
   },
   "parentMode": { "active": false, "endsAt": null, "byName": null },
   "pendingRequest": null,
-  "activeSos": null
+  "activeSos": null,
+  "unreadMessages": 1
 }
 ```
+
+`unreadMessages` (12.13): parent messages to this kid with no `read_at`. The device fetches the conversation with `GET /v1/device/messages` when the number or `stateVersion` changes, and on `messages_changed`.
 
 ## 10. Push and WebSocket messages
 
@@ -611,6 +624,7 @@ To kid devices:
 | `sos_ack` | `{ sosId, byName }` | "Dad has seen your SOS" |
 | `sos_extended` | `{ sosId, byName, autoStopAt }` | keeps sharing its location until the new `autoStopAt` |
 | `sos_ended` | `{ sosId, byName }` | SOS screen closes |
+| `messages_changed` | `{ messageId }` (null when nothing new arrived) | fetches the conversation; a new parent message shows the reply card, and the notification when not blocked (12.13) |
 
 Every Android push that changes time produces a visible notification, which keeps FCM high priority from being downgraded.
 
@@ -631,6 +645,8 @@ When the server sends to kid devices (CARD-017). Every message goes by WebSocket
 | A kid asks for more time (CARD-018) | `state_changed` | the kid's other devices in that pool | normal, 24 h |
 | A parent answers a time request (CARD-018) | `request_resolved` | the kid's devices in the request's pool | high priority, time to live until local midnight |
 | A parent approves or denies parent mode, or starts or ends it from the app (CARD-019) | `parent_mode` | that device | high priority; time to live until it ends (24 h for "until ended", 1 h for an end or a no) |
+| A parent sends a message (12.13) | `messages_changed` `{ messageId }` | every device of the kid | high priority, time to live 24 h |
+| A kid message from another device, a parent saw the kid's messages, a message read or a question answered on another device (12.13) | `messages_changed` `{ messageId: null }` | the kid's devices (not the one that did it) | none |
 | Usage uploaded | `state_changed` | the kid's other devices in that pool | none (uploads come every minute; Android counts the others' use at its next sync) |
 | A parent changes an app rule or the approval switch, or an install is held (section 12.4) | `state_changed` | the kid's Android devices | normal, 24 h |
 | App usage uploaded for a package with a `limit` rule | `state_changed` | the kid's other Android devices | none (as usage uploads) |
@@ -1179,6 +1195,82 @@ A parent can see **every complete search** a kid or shared device sent ("how to 
 
 **Later (not CARD-074):** alerts on worrying searches (the obvious next step: "how do I bypass Screen Time"), other Android browsers (Firefox, Samsung Internet), searches inside other apps (TikTok, Instagram, Roblox), an incognito flag on Android, the report in emails.
 
+### 12.13 Messages both ways (Q45, James, 30 Nov 2026)
+
+Kids already send messages to Mum and Dad (Q29, CARD-035), and a parent can only press **Got it** (CARD-062). This section makes it a **conversation**: a parent replies or starts a message, the kid reads and answers it on any of their devices, **locked or not**, and both ends have a place to see it all. Mock-ups (10 boards, 30 Nov 2026): <https://claude.ai/artifact/Pqk82WFRZgXdbB1mKsdF3Q>. James approved every option as drawn. Front end by Claude, behind seams named in the card.
+
+**Decided with James (30 Nov 2026):**
+
+- **One conversation per kid** (or shared device), shared by both parents. Every parent message is named ("Mum", "Dad") on both ends, and both parents see everything. There are no private threads with one parent.
+- A parent **replies from Waiting for you** (quick replies and a reply box in the message's card) or from the notification. **Got it, no reply** stays for messages that don't need an answer.
+- The parent app's **Inbox has two tabs, Messages | History**. Messages lists one conversation per kid; History is the event history the Inbox shows now.
+- A parent can **start** a message to a kid from the kid's Today card, or with **New message** on the Messages tab.
+- A parent can ask a **Yes / No question**. The kid answers with one tap.
+- On a **locked** device the parent's message shows as a calm card on the block screen. It never takes over the screen, never needs an answer to unlock and makes no alarm sound.
+- The kid gets a **Messages** screen (Android) or window (Windows) with the whole conversation. On a locked Android device it opens as a sheet over the block screen.
+- Parents have their own **quick replies**, a family list like the kid's presets.
+- Shared devices (12.8) take part like a kid; their conversation is named after the device.
+- The **web app has the same features** (Q44): Inbox › Messages as two panes, the message button on Today, quick replies in Settings.
+
+**What others do (research, 30 Nov 2026).** Kids' messaging apps have moved from big coloured tiles to a plain list of conversations, unread ones in bold with a dot (Messenger Kids, 2020). ReplyASAP takes over the kid's phone with an alarm until they answer; this is the heavy-handed option we rejected. The big parental-control apps (Family Link, MMGuardian) lock and unlock remotely but have no conversation that works while the device is locked.
+
+**The conversation.** The newest message is at the bottom. Kid messages are on the left in the parent apps and on the right on the kid's device. Under each message, in small muted text: who sent it (parents' names; the kid's device on the parent side, "Pixel 7 · locked" when it was sent from the block screen), the time, and the read state. Grants and lock-now from the same day show between the messages as small grey rows ("Mum added 15m of Phone · 3:31 pm"), read from the events. Day headings: "Today", "Yesterday", then "Mon 23 Nov".
+
+- **Read states.** On the parent side a parent message says "Seen 3:44 pm" once one of the kid's devices showed it on screen, and nothing before that. On the kid side a kid message says "Seen by Dad" once a parent saw it (`seen_by` of CARD-062).
+- **What counts as seen.** By a parent: **Got it**, any reply to that kid, or opening that kid's conversation, in either app. Each marks **every** unseen message of that kid as seen, for the whole family; CARD-062's **Got it** marked only its own message, and from now on it marks them all. By the kid: the message was on screen, in the reply card or the conversation, on any of the kid's devices.
+- **Length.** Every message is 1 to 160 characters after trimming, both ways. A question too.
+- **Kept forever**, like messages now. An archived kid's conversation is not listed, but its messages stay in History.
+- **Rate limit.** A kid sends at most 20 messages in 10 minutes (all devices together). The 21st gets 429, and the kid sees "That's a lot of messages. Try again in a few minutes." Parents have no limit.
+
+**Yes / No questions.** A parent ticks **Ask with Yes / No buttons** before sending. On the kid side the message has the label "MUM IS ASKING" and two buttons, **Yes** and **No**. One tap sends the answer as a kid message ("Yes" or "No") linked to the question, and the buttons are replaced by "You said Yes". The first answer from any device counts; a second gets 409 and the device shows the stored answer. The kid can still write their own words as well. The parent sees "Alex said Yes" under the question, and a Waiting for you item "Alex said Yes · Did you put the bins out?". A question nobody answers stays open: there is no expiry.
+
+**Parent quick replies.** A family list like the kid's presets: up to 10, 1 to 160 characters each, in order. It is seeded on family creation, and for families that already exist, with "OK", "Calling now", "On my way", "Dinner's ready", "Time to wrap up" and "Love you". The Waiting for you card and the notification show the first three. The conversation shows all of them in a sideways-scrolling row, and a tap sends at once. They are edited in Settings in both apps (**Quick replies**, under the kid's message presets), and they are never sent to devices.
+
+**Android parent app (mock-ups P1 to P4).**
+
+- **Waiting for you** (P1): a message item shows the kid's avatar, "Alex · Pixel 7 · locked · 3:42 pm", the text, the first three quick replies as chips, a "Reply to Alex…" field with a send button, then **Open conversation** and **Got it, no reply**. A kid's answer to a question shows "Alex said Yes · Did you put the bins out?" with **Got it** and **Open conversation**. Sending anything removes the item for both parents (the messages are now seen).
+- **Today**: each kid card has a round message button (44 dp, outline) at the end of the name row. It opens that kid's conversation.
+- **Inbox › Messages** (P2): one row per kid or shared device that has any message, newest first. Each row has the avatar (form icon for a shared device), name, time of the last message, and the last message with its sender ("Dad: Calling now · Seen"). A kid with unseen messages is shown in bold with a teal dot. The Inbox tab badge counts kids with unseen messages. A **New message** button opens a kid picker (every kid and shared device that is not archived), then the conversation. The tab opens on Messages when anything is unseen, otherwise on the tab last used.
+- **Conversation** (P3): back, avatar, name, a status line (the same words as Today, "Phone locked · Screens 45m left"), and a call button when the kid has a phone with a number. At the bottom: the quick replies row, "Message Alex" with 0/160, send, and the **Ask with Yes / No buttons** tick box (unticked after every send). Your own messages are filled teal; the other parent's are light teal and named.
+- **Notification** (P4): a `kid_message` notification gets two actions: **Reply** (Android inline reply, with the first three quick replies offered as choices) and **Got it**. Tapping the notification opens the conversation. After an inline reply the notification updates to "Replied · Calling now" and goes away after a few seconds. The other parents get `parent_message` ("Dad replied to Alex: Calling now"), which they can turn off.
+
+**Android kid app (K1 to K4).**
+
+- **Main screen** (K1): the newest unread parent message shows as a white card above the ring: avatar in the parent's colour, "Dad · just now", the text, **OK, thanks** (sends "OK, thanks" at once) and **Reply** (opens Messages). For a question, **Yes** and **No** take their place. The card goes once the message has been read. **Message Mum and Dad** becomes **Messages**, with a count of unread parent messages.
+- **Messages** (K2): title "Mum and Dad" (the family's parents, oldest first, as in CARD-035), "They both see what you send", and the whole conversation in 17 sp text. Below it: the family presets as chips, "Or write your own" with 0/160, and **Send**. This replaces the message sheet of 16.2. Offline it keeps the CARD-035 behaviour: the words, **Send** again, and the SMS offer of 12.1.
+- **Block screen** (K3): the same card on the night gradient (white at 12%, a light outline), with **OK, thanks** and **Write back…** (or **Yes** and **No**), between the subline and the 2×2 buttons. **Message** in the grid becomes **Messages**, with a teal dot when anything is unread. When a parent message arrives while the screen is on, the phone buzzes once (not a tablet). There is no sound.
+- **Messages sheet while locked** (K4): **Messages** and **Write back…** open the conversation as a sheet over the block screen, in the night colours, with "Write to Mum and Dad". The device stays locked; closing the sheet goes back to the block screen.
+- **Notification**: when the device is not blocked, a parent message shows as a heads-up notification on the "Answers from your parents" channel ("Mum: Night love…"). It has a **Reply** action (inline) and opens Messages on a tap. It is cleared once the message has been read on any device.
+
+**Windows (K5).** The tray flyout shows the newest unread parent message as a card, with a Reply box, **Send**, and **OK, thanks** (or **Yes** and **No**). A toast shows "Dad: Ten more minutes…" when one arrives, and clicking it opens the flyout. **Message Mum or Dad** becomes **Messages** with a count; it opens a small Messages window, 400 × 560, with the same conversation, presets and field as Android. The service fetches the messages and passes them to the tray over the pipe; the tray never calls the server.
+
+**Parent web app (W1).** Inbox gets **Messages | History** tabs. Messages has the conversation list on the left (340 px) and the open conversation on the right, with the same rows, words, quick replies and Yes / No tick box as the app. Below 900 px it shows one pane at a time. Today's kid cards get the message button. Settings gets **Quick replies**. The Inbox's waiting kid messages get **Reply** (opens the conversation) next to **Got it**.
+
+**Data.** `kid_messages` (6.1) holds both directions; the name stays so the CARD-062 routes keep working. New columns:
+
+- `sender`: `kid` or `parent`, default `kid`.
+- `parent_id`: the sender, for `parent`.
+- `device_id`: now nullable, null for `parent`.
+- `question`: bool, default false. Only for `parent`.
+- `answer_to`: the question's id, for a kid's answer; unique, so a question has one answer.
+- `read_at`: the first time a kid device showed it. Only for `parent`.
+
+`seen_at` and `seen_by` stay for kid messages only. New table `reply_presets` (`id`, `family_id`, `text`, `sort`), like `message_presets`.
+
+**API.** All in section 9:
+
+- **Parent.** `POST /v1/messages` sends. `GET /v1/messages` gains the new fields. `GET /v1/conversations` gives the Messages list. `POST /v1/kids/{kidId}/messages/seen` marks a kid's messages seen. `GET / PUT /v1/family/reply-presets`.
+- **Device.** `GET /v1/device/messages`, `POST /v1/device/messages/read` and `POST /v1/device/messages/{id}/answer`.
+- **Snapshot and push.** The snapshot gains `unreadMessages`. Kid devices get the `messages_changed` envelope (section 10). Parents get the `parent_message` notification kind (section 13). `/v1/waiting` gains `answerToBody` on `kid_message` items.
+
+**Traps.**
+
+- **Notification actions.** An Android notification shows at most three actions. Offer the quick replies as the inline Reply's choices (`RemoteInput` choices), never as extra buttons.
+- **Lock Task.** The block screen runs in Lock Task. The notification shade is hidden there, so the card on the block screen is the only way a locked kid sees a reply. The keyboard already works there (CARD-035's message sheet).
+- **"Seen" on a locked tablet.** It means the screen was on and showed the card or the conversation. A message that arrives while the screen is off is not read until the kid turns the screen on and sees it.
+- **Two parents at once.** Two parents answering at the same moment both get sent; that is fine. Marking messages seen is first-wins, as in CARD-062: one `kid_message.seen` event per message.
+- **Shared devices.** A message to a shared device reaches only that device, as a shared device is its own kid row (12.8).
+
 ## 13. Notifications
 
 Parent notifications go to the Android parent app by FCM. The web app shows the same items in its inbox and as banners while open (polling `/v1/events` every 30 s), and sends no browser push in v1.
@@ -1190,7 +1282,8 @@ Parent notifications go to the Android parent app by FCM. The web app shows the 
 | `parent_mode.request` | Kid asks for parent mode | Yes |
 | `parent_mode.used` | Parent mode started on any device | No |
 | `time_request` | Kid asks for more time | Yes (James, 25 Oct 2026) |
-| `kid_message` | Kid sends a message | No |
+| `kid_message` | Kid sends a message (an answer to a question too: "Alex said Yes · Did you put the bins out?") | No |
+| `parent_message` | Another parent sent a kid a message (12.13): "Dad replied to Alex: Calling now". Not sent to the parent who wrote it | No |
 | `overspend` | Offline overspend detected | No |
 | `app.approval` | A new app is held until a parent answers (Android, 12.4) | Yes |
 | `app.installed` | A new app was installed (Android, 12.4) | No |
@@ -1202,7 +1295,7 @@ Parent notifications go to the Android parent app by FCM. The web app shows the 
 
 Rule (James, 22 Oct 2026, confirmed 25 Oct for "ask for more time"): SOS and every request that waits for a parent's answer (`parent_mode.request`, `time_request`, `app.approval`) are essential; every informational kind can be switched off per parent. Sign-in code emails are always sent. Tamper and parent-mode-used are informational (confirmed). Muting only stops the push: **every** kind is always written to `events` and always shown in the event history (Inbox) in the parent app and web app.
 
-Who gets a push: every signed-in parent app (an unrevoked parent session with a push token) of an enabled parent in the family, unless that parent turned the kind off. `sos` covers every `sos.*` event and `tamper` every `tamper.*` event. `grant.by_other_parent` is not sent to the parent who made the grant. Event kinds without a notification kind are history only: `app.answered` (12.4), `kid_message.seen` (payload `{ messageId, byName }`, CARD-062), `time_request.resolved` (payload `{ requestId, approved, minutes, byName }`, written when a parent answers; a yes also writes `grant.added`, so the other parent hears about it as `grant.by_other_parent`). Payloads (CARD-018): `time_request` `{ requestId, pool, minutes, reason }`, `kid_message` `{ messageId, body }`. Parent mode (CARD-019): `parent_mode.request` `{ requestId }`; `parent_mode.used` `{ sessionId, method, durationMin, endsAt, byName }` (every start, `byName` null for the code; all parents get it, the one who started it too); history only: `parent_mode.denied` and `parent_mode.ended` `{ sessionId, byName }` (`byName` null when the device ended it). SOS (CARD-020): `sos.started` `{ sosId, startedAt, location }` (`location` as in `/v1/sos`, or null), `sos.acked` `{ sosId, byName }`, `sos.extended` `{ sosId, autoStopAt, byName }`, `sos.ended` `{ sosId, endedBy, byName }` (`endedBy` `kid` with `byName` null, or `parent`); every parent gets each, the one who acted too, and the parent app only rings the alarm for `sos.started`. Tamper (CARD-019b), suggested payloads from the device: `tamper.clock` `{ deviceTime, trustedTime, skewSec }`, `tamper.timezone` `{ from, to }`, `tamper.tray_killed` `{ exits }`, `tamper.policy` `{ policy }`, `tamper.call_blocked` `{ number }`.
+Who gets a push: every signed-in parent app (an unrevoked parent session with a push token) of an enabled parent in the family, unless that parent turned the kind off. `sos` covers every `sos.*` event and `tamper` every `tamper.*` event. `grant.by_other_parent` is not sent to the parent who made the grant. Event kinds without a notification kind are history only: `app.answered` (12.4), `kid_message.seen` (payload `{ messageId, byName }`, CARD-062), `time_request.resolved` (payload `{ requestId, approved, minutes, byName }`, written when a parent answers; a yes also writes `grant.added`, so the other parent hears about it as `grant.by_other_parent`). Payloads (CARD-018): `time_request` `{ requestId, pool, minutes, reason }`, `kid_message` `{ messageId, body, answerTo }` (`answerTo` `{ messageId, body }` of the question, or null; 12.13), `parent_message` `{ messageId, kidId, body, question, byName }` (12.13). Parent mode (CARD-019): `parent_mode.request` `{ requestId }`; `parent_mode.used` `{ sessionId, method, durationMin, endsAt, byName }` (every start, `byName` null for the code; all parents get it, the one who started it too); history only: `parent_mode.denied` and `parent_mode.ended` `{ sessionId, byName }` (`byName` null when the device ended it). SOS (CARD-020): `sos.started` `{ sosId, startedAt, location }` (`location` as in `/v1/sos`, or null), `sos.acked` `{ sosId, byName }`, `sos.extended` `{ sosId, autoStopAt, byName }`, `sos.ended` `{ sosId, endedBy, byName }` (`endedBy` `kid` with `byName` null, or `parent`); every parent gets each, the one who acted too, and the parent app only rings the alarm for `sos.started`. Tamper (CARD-019b), suggested payloads from the device: `tamper.clock` `{ deviceTime, trustedTime, skewSec }`, `tamper.timezone` `{ from, to }`, `tamper.tray_killed` `{ exits }`, `tamper.policy` `{ policy }`, `tamper.call_blocked` `{ number }`.
 
 Android parent app channels: `critical` (SOS: high importance, bypass Do Not Disturb, full-screen intent, alarm sound on the alarm stream looping until acknowledged), `alerts` (tamper, parent mode: high importance), `requests` (time requests, messages, the `app.*` kinds: default importance), `info` (the rest: low). First-run setup asks the parent to allow notifications, Do Not Disturb access and full-screen intents.
 
@@ -1315,7 +1408,7 @@ Tablet or landscape (window width ≥ 600 dp): ring on the left half, buttons in
 
 **Ask for more time sheet:** title "How much more?", three large chips **15 min**, **30 min**, **1 hour** (15 selected), optional reason field "Why? (optional)" with 0/160 counter, **Send** button. After sending, the block screen shows a card "Waiting for Mum or Dad…" with a gentle pulsing dot; one pending request at a time. Answer arrives as "Dad said yes! +15 min 🎉" (green card, 4 s) or "Dad said not this time" (neutral card).
 
-**Message sheet:** title "Message Mum and Dad", presets as tappable full-width chips, then "Or write your own" field with 0/160 counter, **Send**. Confirmation "Sent ✓".
+**Message sheet:** title "Message Mum and Dad", presets as tappable full-width chips, then "Or write your own" field with 0/160 counter, **Send**. Confirmation "Sent ✓". From Q45 the sheet is replaced by the **Messages** screen, and by a sheet of it while locked (12.13).
 
 **Parent mode screen:** title "Hand to a parent", text "We've asked Mum and Dad to approve.", spinner, then **Enter parent code instead** which reveals a 6-digit code entry (large boxes, numeric keypad). After a correct code: duration chips **2 min, 5 min, 15 min, 1 hour, Until I end it**.
 
@@ -1352,7 +1445,7 @@ As built (CARD-030 and CARD-030b): not Device Owner → "Ask a parent to finish 
 └────────────────────────────────┘
 ```
 
-Ask and Message open small dialogs with the same options as Android. Parent mode on Windows: dialog "Approve on your phone, or enter the parent code", 6-digit box, then duration choice.
+Ask and Message open small dialogs with the same options as Android. From Q45, **Message** becomes **Messages** and opens the Messages window (12.13). Parent mode on Windows: dialog "Approve on your phone, or enter the parent code", 6-digit box, then duration choice.
 
 **Toasts:** at warn 1 "15 minutes of Screens left", at warn 2 "5 minutes left. Save your work.", on grants "Dad added 15 minutes", and the relock toast in 12.2.
 
@@ -1373,7 +1466,7 @@ Status chips under each kid: "Using PC now", "Parent mode on Pixel 7 · 10 min",
 
 **Adjust sheet (Q8):** pool segmented control (Screens | Phone), a vertical wheel picker in 15-minute steps from −4h to +8h, default +15m, with live preview "Now 45m left → 1h 00m left". Buttons **Apply** and a small **Lock now** text button (danger colour, confirm dialog).
 
-**Inbox:** pending time requests at top as cards ("Alex wants 30 min of Phone · 'finishing homework video'") with **Yes** (opens the roller preset to the requested amount) and **No**; then messages and events in time order.
+**Inbox:** pending time requests at top as cards ("Alex wants 30 min of Phone · 'finishing homework video'") with **Yes** (opens the roller preset to the requested amount) and **No**; then messages and events in time order. From Q45 the Inbox has the tabs **Messages | History** (12.13).
 
 **Waiting for you** (James, 18 Nov 2026; CARD-062): a small card at the top of every tab, under the SOS banner and above the tab's title, listing everything a kid is waiting on until a parent answers it: time requests (**Other amount**, **No**, **Yes, 30m**), parent-mode requests ("answer by 3:40 pm", **Answer** opens the approval page), new apps held for approval (**Block**, **Allow**) and messages (**Got it**, which marks it seen for both parents). Nothing is drawn when nothing waits. Folded it shows the newest item and **Show 2 more**; open, every item, scrolling inside the card past 360 dp. A tapped notification for a waiting item opens the card, and a notification for something no longer waiting is cleared when the list next loads (tag `waiting:<event id>`). The Inbox tab keeps only the history and loses its badge. SOS is not a waiting item: it keeps its own red banner.
 
@@ -1389,7 +1482,7 @@ Status chips under each kid: "Using PC now", "Parent mode on Pixel 7 · 10 min",
 
 **SOS alert:** full-screen red activity (shown over the lock screen), as in section 15.
 
-**Settings:** notification switches (essential ones shown on and disabled with "Always on"), message presets editor, family (parents list, add parent), time zone, sign out.
+**Settings:** notification switches (essential ones shown on and disabled with "Always on"), message presets editor, quick replies editor (12.13), family (parents list, add parent), time zone, sign out.
 
 Unlock: biometric prompt on open (section 11.1). App lock screen shows the app icon and **Unlock**.
 
@@ -1405,7 +1498,7 @@ As planned (CARD-042): the parent app starts Firebase itself from four `BuildCon
 
 ### 16.5 Parent web app
 
-**Reports** (section 12.9) is a page in the sidebar after Kids. Kid detail has an **Apps** tab with the same content as 16.4. Shared devices (12.8) have their own section on Kids with **Add shared device**, and their page has the tabs Today, Schedule, Device and Apps. The bedtime row and the extend bedtime sheet of 16.4 are on Today's kid cards and the kid's Today tab; the sheet is a dialog. On the Devices tab, a PC's **More** menu has **Games…** (section 12.6): a dialog with a switch per game the PC found ("Not on this PC any more" for one that is gone, with its switch disabled), the programs a parent added with a remove button, and **Add another program** (a name and the full path to an .exe; a bad path says what is wrong). The Android parent app does not have it yet. Same functions as the parent app except SOS alarms (the web shows a red banner at the top of every page while an SOS is active, with the map link) and parent code (also shown in Settings).
+**Reports** (section 12.9) is a page in the sidebar after Kids. Inbox has the tabs **Messages | History**, Today's kid cards a message button and Settings **Quick replies** (12.13, Q45). Kid detail has an **Apps** tab with the same content as 16.4. Shared devices (12.8) have their own section on Kids with **Add shared device**, and their page has the tabs Today, Schedule, Device and Apps. The bedtime row and the extend bedtime sheet of 16.4 are on Today's kid cards and the kid's Today tab; the sheet is a dialog. On the Devices tab, a PC's **More** menu has **Games…** (section 12.6): a dialog with a switch per game the PC found ("Not on this PC any more" for one that is gone, with its switch disabled), the programs a parent added with a remove button, and **Add another program** (a name and the full path to an .exe; a bad path says what is wrong). The Android parent app does not have it yet. Same functions as the parent app except SOS alarms (the web shows a red banner at the top of every page while an SOS is active, with the map link) and parent code (also shown in Settings).
 
 Development (CARD-022): `pnpm dev:web` serves the app on http://localhost:5173 and passes `/v1/*` and `/health` to the API on :8080, so the browser sees one origin (in production the server serves the build, CARD-027). Routes are defined in code (TanStack Router, no generator); components are shadcn/ui-style files in `web/src/components/ui` with our tokens, not the shadcn defaults.
 
@@ -1417,7 +1510,7 @@ Pages: Sign in (email, then 6-digit code boxes), Today (kid cards as 16.4 in a r
 
 The parent web app (16.5) and the Android parent app (16.4) offer the same features. A new parent feature is specified for both in its SPEC section, both front ends are built together (each behind its seam), and its card wires and checks both. Layout may differ (a page in the web sidebar is a bottom tab or a kid page in the app; a dialog is a bottom sheet), the words and numbers do not. A feature in only one app needs James's say-so, written here.
 
-Known gaps on 28 Nov 2026 (from this SPEC; a full audit is still to do): the parent app has no **Games…** for a PC (12.6), and does not add kids or shared devices (12.8, decided before Q44). By design the web shows the parent code in Settings and SOS as a banner (16.5). Reports are closed by CARD-075.
+Known gaps on 28 Nov 2026 (from this SPEC; a full audit is still to do): the parent app has no **Games…** for a PC (12.6), and does not add kids or shared devices (12.8, decided before Q44). By design the web shows the parent code in Settings and SOS as a banner (16.5). Reports are closed by CARD-075. Messages both ways (12.13) are specified for both apps from the start.
 
 ## 17. Pending decisions
 
