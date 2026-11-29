@@ -11,7 +11,6 @@ import android.graphics.drawable.Icon
 import au.screentime.core.model.api.EventItem
 import au.screentime.parent.ParentApp
 import au.screentime.parent.R
-import au.screentime.parent.inbox.FakeMessages
 import au.screentime.parent.inbox.InboxNews
 import au.screentime.parent.inbox.Messages
 import au.screentime.parent.inbox.QUICK_REPLIES_SHOWN
@@ -98,7 +97,6 @@ class MessageReplyReceiver : BroadcastReceiver() {
         val pending = goAsync()
         scope.launch {
             try {
-                FakeMessages.session = session
                 val words = when (intent.action) {
                     ACTION_REPLY -> {
                         if (text.isNullOrEmpty()) return@launch

@@ -52,14 +52,6 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The signed-in parent's name, for "You" under your own messages. */
     var me: String = "You"
-        set(value) {
-            field = value
-            FakeMessages.me = value
-        }
-
-    init {
-        FakeMessages.session = session
-    }
 
     /** Load the conversation list, and the open conversation if there is one. */
     suspend fun load() {
@@ -147,8 +139,6 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clear() {
         state = MessagesState()
-        FakeMessages.clear()
-        FakeMessages.session = session
     }
 
     private fun loadError(e: Exception): String =

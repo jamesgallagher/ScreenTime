@@ -4,6 +4,8 @@ import android.app.Application
 import android.os.SystemClock
 import au.screentime.parent.auth.PrefsTokenStore
 import au.screentime.parent.auth.Session
+import au.screentime.parent.inbox.Messages
+import au.screentime.parent.inbox.ServerMessages
 import au.screentime.parent.push.Push
 import au.screentime.parent.push.createChannels
 import au.screentime.parent.update.ParentUpdater
@@ -32,5 +34,8 @@ class ParentApp : Application() {
         RemoteUpdates.source = ServerDeviceUpdates(session)
         // The Reports tab (docs/SPEC.md §12.9): the real Apps, Websites and Searches reports from the server.
         Reports.source = ServerReports(session)
+        // Messages both ways (docs/SPEC.md §12.13): real conversations, quick replies and seen state.
+        ServerMessages.session = session
+        Messages.source = ServerMessages
     }
 }
