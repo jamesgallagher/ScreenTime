@@ -28,6 +28,9 @@ import au.screentime.parent.auth.SignInViewModel
 import au.screentime.parent.home.HomeScreen
 import au.screentime.parent.home.NoFamilyScreen
 import au.screentime.parent.inbox.InboxViewModel
+import au.screentime.parent.inbox.MessagesNews
+import au.screentime.parent.inbox.MessagesViewModel
+import au.screentime.parent.push.EXTRA_OPEN_KID
 import au.screentime.parent.kids.KidsViewModel
 import au.screentime.parent.lock.AppLock
 import au.screentime.parent.lock.LockScreen
@@ -51,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private val signIn: SignInViewModel by viewModels()
     private val today: TodayViewModel by viewModels()
     private val inbox: InboxViewModel by viewModels()
+    private val messages: MessagesViewModel by viewModels()
     private val kids: KidsViewModel by viewModels()
     private val reports: ReportsViewModel by viewModels()
     private val parentMode: ParentModeViewModel by viewModels()
@@ -76,6 +80,7 @@ class MainActivity : ComponentActivity() {
                 if (state is SessionState.SignedOut) {
                     today.clear()
                     inbox.clear()
+                    messages.clear()
                     kids.clear()
                     reports.clear()
                     ask = null
@@ -94,7 +99,7 @@ class MainActivity : ComponentActivity() {
                         locked -> LockScreen(onUnlock = ::askToUnlock)
                         s.me.family == null -> NoFamilyScreen(s.me, ::signOut)
                         ask != null -> ParentModeScreen(ask!!, parentMode) { ask = null }
-                        else -> HomeScreen(s.me, today, inbox, kids, reports, session, secure = isSecure(), ::signOut) { w ->
+                        else -> HomeScreen(s.me, today, inbox, messages, kids, reports, session, secure = isSecure(), ::signOut) { w ->
                             ask = ParentModeAsk(w.requestId, w.kidName, w.deviceName)
                         }
                     }
@@ -124,6 +129,10 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(EXTRA_OPEN_WAITING, false)) {
             WaitingNews.open()
             intent.removeExtra(EXTRA_OPEN_WAITING)
+        }
+        intent.getStringExtra(EXTRA_OPEN_KID)?.let {
+            MessagesNews.open(it)
+            intent.removeExtra(EXTRA_OPEN_KID)
         }
         if (intent.getStringExtra(EXTRA_REQUEST_ID) != null) {
             ask = ParentModeAsk(

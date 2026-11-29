@@ -1,5 +1,6 @@
 package au.screentime.parent.today
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -60,6 +62,7 @@ import au.screentime.core.model.api.DeviceForm
 import au.screentime.core.model.api.TodayKid
 import au.screentime.core.model.api.TodayPool
 import au.screentime.core.ui.AvatarColors
+import au.screentime.parent.inbox.MessagesNews
 import au.screentime.core.ui.ScreenTimeTheme
 import au.screentime.parent.R
 import au.screentime.parent.home.ScreenHeader
@@ -202,7 +205,20 @@ private fun KidCard(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
                 )
+                // Opens the kid's conversation on Inbox › Messages (docs/SPEC.md §12.13).
+                OutlinedIconButton(
+                    onClick = { MessagesNews.open(kid.id) },
+                    modifier = Modifier.size(44.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_message),
+                        contentDescription = "Message ${kid.name}",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
             for (pool in poolsShown(kid.pools, shared)) {
                 Spacer(Modifier.height(16.dp))

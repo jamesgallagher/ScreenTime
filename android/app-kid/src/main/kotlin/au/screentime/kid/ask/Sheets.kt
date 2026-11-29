@@ -56,6 +56,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import au.screentime.core.model.api.ApiClient
 import au.screentime.core.ui.ScreenTimeTheme
+import au.screentime.kid.messages.KidMessages
+import au.screentime.kid.messages.MessagesSheet
+import au.screentime.kid.messages.OpenMessages
+import au.screentime.kid.messages.ReplyCard
+import au.screentime.kid.messages.unreadCount
 import au.screentime.kid.enrol.EnrolmentStore
 import au.screentime.kid.live.Answer
 import au.screentime.kid.service.KidService
@@ -90,7 +95,23 @@ fun AskAndMessage(status: KidStatus, look: Look, modifier: Modifier = Modifier) 
         StatusHub.answer.compareAndSet(shown, null)
     }
 
+    // The card's Reply or Write back… opens Messages (docs/SPEC.md §12.13).
+    LaunchedEffect(Unit) {
+        OpenMessages.asked.collect {
+            if (it > 0) {
+                sheet = Sheet.MESSAGE
+                OpenMessages.asked.value = 0
+            }
+        }
+    }
+    val all by KidMessages.source.messages.collectAsState()
+    val unread = unreadCount(all)
+
     Column(modifier = modifier.widthIn(max = 420.dp).fillMaxWidth()) {
+        if (look == Look.NIGHT) {
+            // On the block screen the newest message from Mum or Dad sits above the buttons (K3).
+            ReplyCard(status, look, onOpen = { sheet = Sheet.MESSAGE }, modifier = Modifier.padding(bottom = 16.dp))
+        }
         val waiting = status.pendingMinutes
         val shown = answer
         when {
@@ -105,12 +126,12 @@ fun AskAndMessage(status: KidStatus, look: Look, modifier: Modifier = Modifier) 
         }
         KidButton("Ask for more time", primary = true, look = look, enabled = waiting == null) { sheet = Sheet.ASK }
         Spacer(Modifier.height(12.dp))
-        KidButton("Message ${status.parentsAnd}", primary = false, look = look) { sheet = Sheet.MESSAGE }
+        KidButton(if (unread > 0) "Messages · $unread new" else "Messages", primary = false, look = look) { sheet = Sheet.MESSAGE }
     }
 
     when (sheet) {
         Sheet.ASK -> AskSheet(status, onDone = { sheet = null })
-        Sheet.MESSAGE -> MessageSheet(status, onDone = { sheet = null })
+        Sheet.MESSAGE -> MessagesSheet(status, look, onDone = { sheet = null })
         null -> {}
     }
 }
@@ -260,80 +281,6 @@ private fun AskSheet(status: KidStatus, onDone: () -> Unit) {
                         KidService.syncSoon(context)
                         onDone()
                     }
-                }
-            }
-        }
-    }
-}
-
-/** "Message Mum and Dad": the family's ready-made messages, or the kid's own words, and **Send**; then "Sent ✓". */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MessageSheet(status: KidStatus, onDone: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var preset by remember { mutableStateOf<Preset?>(null) }
-    var own by remember { mutableStateOf("") }
-    var sending by remember { mutableStateOf(false) }
-    var sent by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    // A new id when the message changes; the same one for a retry.
-    val id = remember(preset, own) { UUID.randomUUID().toString() }
-    if (sent) {
-        LaunchedEffect(Unit) {
-            delay(1_500)
-            onDone()
-        }
-    }
-
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDone, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
-        ) {
-            if (sent) {
-                Text(
-                    text = "Sent ✓",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp),
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = ScreenTimeTheme.colors.primary,
-                    textAlign = TextAlign.Center,
-                )
-                return@Column
-            }
-            SheetTitle("Message ${status.parentsAnd}")
-            Spacer(Modifier.height(16.dp))
-            for (p in status.presets) {
-                Choice(p.text, selected = p == preset, modifier = Modifier.fillMaxWidth(), align = TextAlign.Start) {
-                    preset = p
-                    own = ""
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            Spacer(Modifier.height(8.dp))
-            TextBox(own, {
-                own = it
-                if (it.isNotBlank()) preset = null
-            }, "Or write your own")
-            error?.let { ErrorLine(it) }
-            Spacer(Modifier.height(16.dp))
-            SendButton(sending, enabled = !sending && (preset != null || own.isNotBlank())) {
-                val body = preset?.text ?: own
-                val presetId = preset?.id
-                sending = true
-                error = null
-                scope.launch {
-                    val result = sendWith(context) { it.message(id, body, presetId) }
-                    sending = false
-                    error = sendErrorText(result, status.parentsAnd)
-                    if (error == null) sent = true
                 }
             }
         }

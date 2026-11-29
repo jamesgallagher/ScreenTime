@@ -15,6 +15,18 @@ internal interface ITraySender
     /// <summary>A message to the parents: a preset (its id and text) or the kid's own words (at most 160 characters).</summary>
     Task<SendResult> MessageAsync(string? presetId, string text);
 
+    /// <summary>
+    /// These parent messages were on screen (docs/SPEC.md §12.13): <c>POST /v1/device/messages/read</c> through the
+    /// service. Not wired yet: the tray marks them read itself until the card adds the pipe line.
+    /// </summary>
+    Task ReadMessagesAsync(IReadOnlyList<string> ids) => Task.CompletedTask;
+
+    /// <summary>
+    /// Yes or No under a parent's question (docs/SPEC.md §12.13): <c>POST /v1/device/messages/{id}/answer</c> through
+    /// the service. Not wired yet: the tray keeps the answer itself until the card adds the pipe line.
+    /// </summary>
+    Task<SendResult> AnswerAsync(string questionId, bool yes) => Task.FromResult(SendResult.Sent);
+
     /// <summary>"I'm the parent": asks every parent to approve parent mode (docs/SPEC.md §12.3).</summary>
     Task<SendResult> RequestParentModeAsync() => Task.FromResult(SendResult.Offline);
 
