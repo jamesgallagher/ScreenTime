@@ -69,8 +69,11 @@ fun show(context: Context, e: EventItem) {
                 putExtra(EXTRA_KID_NAME, e.kidName ?: "your kid")
                 putExtra(EXTRA_DEVICE_NAME, e.deviceName)
             }
-            // A tapped notification for a waiting item opens the strip.
-            if (waitingTag(e) != null && e.kind != "parent_mode.request") {
+            if (e.kind == "kid_message" && e.kidId != null) {
+                // A message opens the kid's conversation (docs/SPEC.md §12.13).
+                putExtra(EXTRA_OPEN_KID, e.kidId)
+            } else if (waitingTag(e) != null && e.kind != "parent_mode.request") {
+                // A tapped notification for another waiting item opens the strip.
                 putExtra(EXTRA_OPEN_WAITING, true)
             }
         }
@@ -90,6 +93,7 @@ fun show(context: Context, e: EventItem) {
         .setShowWhen(true)
         .setAutoCancel(true)
         .setContentIntent(pending)
+    if (e.kind == "kid_message" && tag != null) addMessageActions(context, builder, e, tag)
     val notification = builder.build()
     val manager = context.getSystemService(NotificationManager::class.java)
     if (tag != null) {
