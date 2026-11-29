@@ -18,6 +18,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.VibratorManager
 import android.provider.Settings
 import android.util.Log
 import au.screentime.core.model.api.ApiClient
@@ -48,6 +50,12 @@ import au.screentime.kid.live.LiveChannel
 import au.screentime.kid.live.answerOf
 import au.screentime.kid.live.liveUrl
 import au.screentime.kid.live.parentModeNewsOf
+import au.screentime.kid.messages.KidChatMessage
+import au.screentime.kid.messages.ServerKidMessages
+import au.screentime.kid.live.messagesChangedOf
+import au.screentime.kid.messages.newParentMessages
+import au.screentime.kid.messages.notificationsToCancel
+import au.screentime.kid.messages.shouldBuzz
 import au.screentime.kid.parentmode.CodeSession
 import au.screentime.kid.parentmode.ParentModeApi
 import au.screentime.kid.parentmode.ParentModeStore
@@ -166,6 +174,18 @@ class KidService : Service() {
 
     /** One sync at a time: a slow sync that is failing must not overlap the next one. */
     private val syncLock = Mutex()
+
+    /** The conversation as the last fetch left it, oldest first (docs/SPEC.md §12.13). */
+    private var lastMessages: List<KidChatMessage> = emptyList()
+
+    /** True until the first fetch after a start, so the conversation the app opens with is never "new" (docs/SPEC.md §12.13). */
+    private var firstMessagesFetch = true
+
+    /** The snapshot's `unreadMessages` at the last sync: a change means the conversation moved (docs/SPEC.md §12.13). */
+    private var lastUnreadMessages: Int? = null
+
+    /** One fetch at a time, so the news after it (notifications, buzz, cancels) is never doubled. */
+    private val messagesLock = Mutex()
 
     /** The engine said locked at the last run: the block screen is up and nothing counts (docs/SPEC.md §12.1). */
     private var blocked = false
@@ -347,6 +367,8 @@ class KidService : Service() {
             countingSince = clock.nowMs()
             if (inUse()) recorder.start(countingSince)
             sync()
+            // The conversation starts fresh at every start (docs/SPEC.md §12.13).
+            refreshMessages()
             // Android takes one permission back per restart, so with the screen still off the next one goes at once.
             giveBackLocationIfDone()
             while (isActive) {
@@ -611,6 +633,8 @@ class KidService : Service() {
         val shared = states.load()?.state?.kid?.kind == KidKind.SHARED
         frame?.let(::grantNewsOf)?.let { grantText(it, shared) }?.let(notifier::showGrant)
         frame?.let(::answerOf)?.let(::onAnswer)
+        // A parent's message, or a read or an answer on another device (docs/SPEC.md §12.13): fetch the conversation again.
+        if (frame != null && messagesChangedOf(frame)) scope.launch { refreshMessages() }
         frame?.let(::parentModeNewsOf)?.let {
             Log.i(TAG, "parent mode: news active=${it.active}")
             StatusHub.parentModeNews.value = it
@@ -683,6 +707,13 @@ class KidService : Service() {
             val ok = syncer.sync()
             lastSyncElapsed = SystemClock.elapsedRealtime()
             lastSyncOk = ok
+            // A changed unreadMessages means the conversation moved (docs/SPEC.md §12.13). The first sync after a
+            // start only records it: the start refresh above is the first fetch.
+            if (ok) {
+                val unread = states.load()?.state?.unreadMessages
+                if (lastUnreadMessages != null && unread != lastUnreadMessages) refreshMessages()
+                lastUnreadMessages = unread
+            }
             if (ok) updater?.tick(screenOn(), sos.pending)
             if (ok) actOnRemoteUpdate()
             if (ok) {
@@ -692,6 +723,32 @@ class KidService : Service() {
             }
         }
         report()
+    }
+
+    /**
+     * Fetches the conversation (docs/SPEC.md §12.13), then shows what changed: a heads-up for every new unread
+     * parent message while the device is not blocked, one buzz on a blocked phone, and the notifications finished by
+     * a read or an answer. The first fetch after a start shows nothing.
+     */
+    private suspend fun refreshMessages() {
+        messagesLock.withLock {
+            val before = lastMessages
+            val first = firstMessagesFetch
+            ServerKidMessages.refresh(this)
+            val after = ServerKidMessages.messages.value
+            firstMessagesFetch = false
+            lastMessages = after
+            val fresh = newParentMessages(before, after, first).filter { it.readAt == null }
+            if (!blocked) fresh.forEach(notifier::showParentMessage)
+            if (shouldBuzz(StatusHub.status.value?.deviceWord ?: "phone", blocked, screenOn(), fresh)) buzz()
+            notificationsToCancel(notifier.messageTags(), after).forEach(notifier::cancelMessage)
+        }
+    }
+
+    /** One 300 ms buzz for a parent's new message on a locked phone (docs/SPEC.md §12.13), the API [Notifier.showWarning] uses. */
+    private fun buzz() {
+        getSystemService(VibratorManager::class.java).defaultVibrator
+            .vibrate(VibrationEffect.createOneShot(300, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
     /** A parent's remote "Update now" from the snapshot (docs/SPEC.md §12.11): the CARD-071 manual path, once per request, never during an SOS. */

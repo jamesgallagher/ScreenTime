@@ -81,4 +81,31 @@ class LiveTest {
         assertNull(parentModeNewsOf("""{"v":1,"type":"parent_mode","data":null}"""))
         assertNull(parentModeNewsOf("not json"))
     }
+
+    @Test
+    fun messagesChangedIsTrueForAMessagesChangedEnvelope() {
+        assertTrue(
+            messagesChangedOf(
+                """{"v":1,"type":"messages_changed","at":"2026-11-30T09:46:00Z","data":""" +
+                    """{"messageId":"11111111-1111-4111-8111-111111111111"}}""",
+            ),
+        )
+        assertTrue(
+            messagesChangedOf(
+                """{"v":1,"type":"messages_changed","at":"2026-11-30T09:46:00Z","data":{"messageId":null}}""",
+            ),
+        )
+        assertTrue(
+            messagesChangedOf("""{"v":1,"type":"messages_changed","at":"2026-11-30T09:46:00Z","data":{}}"""),
+        )
+    }
+
+    @Test
+    fun messagesChangedIsFalseForAnythingElse() {
+        assertFalse(
+            messagesChangedOf("""{"v":1,"type":"state_changed","at":"2026-11-30T09:46:00Z","data":{}}"""),
+        )
+        assertFalse(messagesChangedOf("not json"))
+        assertFalse(messagesChangedOf(""))
+    }
 }

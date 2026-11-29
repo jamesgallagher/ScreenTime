@@ -2,15 +2,12 @@ package au.screentime.kid.messages
 
 import android.content.Context
 import au.screentime.kid.ask.SendResult
-import au.screentime.kid.ask.Sender
-import au.screentime.kid.ask.withApi
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /*
  * Messages both ways on the kid's device (docs/SPEC.md §12.13, Q45): one conversation with Mum and Dad, on every
@@ -65,61 +62,12 @@ interface KidMessagesSource {
     suspend fun answer(context: Context, questionId: String, id: String, yes: Boolean): SendResult
 }
 
-/** The app's one [KidMessagesSource]. Until the card wires it, it is [FakeKidMessages]. */
+/** The app's one [KidMessagesSource]. */
 object KidMessages {
-    var source: KidMessagesSource = FakeKidMessages
+    var source: KidMessagesSource = ServerKidMessages
 }
 
-/**
- * The made-up [KidMessagesSource] (docs/SPEC.md §12.13). The kid's own messages really go to the parents, through
- * the route CARD-035 built; what parents send, reading and answering stay on this device. It starts with a short
- * example conversation from the family's first parent, so the card and the screens have something to show.
- */
-object FakeKidMessages : KidMessagesSource {
-    private val list = MutableStateFlow<List<KidChatMessage>>(emptyList())
-    override val messages: StateFlow<List<KidChatMessage>> = list.asStateFlow()
-    private var seeded = false
-
-    /** Adds the example conversation once, with the family's parents' names. */
-    fun seed(parentNames: List<String>) {
-        if (seeded || parentNames.isEmpty()) return
-        seeded = true
-        val first = parentNames.first()
-        val now = Instant.now()
-        fun ago(minutes: Long) = now.minusSeconds(minutes * 60).toString()
-        list.value = listOf(
-            KidChatMessage("ex-1", "kid", null, "Phone", "Can I have more time?", false, null, null, ago(70), first, null),
-            KidChatMessage("ex-2", "parent", first, null, "Homework first, then yes", false, null, null, ago(68), null, ago(67)),
-            KidChatMessage("ex-3", "parent", first, null, "Did you put the bins out?", true, null, null, ago(9), null, null),
-            KidChatMessage("ex-4", "parent", first, null, "Dinner in 10 minutes x", false, null, null, ago(2), null, null),
-        )
-    }
-
-    override suspend fun send(context: Context, id: String, body: String, presetId: String?): SendResult {
-        val result = withApi(context, SendResult.FAILED) { Sender(it).message(id, body, presetId) }
-        if (result == SendResult.SENT && list.value.none { it.id == id }) {
-            list.value = list.value + KidChatMessage(id, "kid", null, null, body.trim(), false, null, null, Instant.now().toString(), null, null)
-        }
-        return result
-    }
-
-    override suspend fun read(context: Context, ids: List<String>) {
-        val now = Instant.now().toString()
-        list.value = list.value.map { if (it.id in ids && it.fromParent && it.readAt == null) it.copy(readAt = now) else it }
-    }
-
-    override suspend fun answer(context: Context, questionId: String, id: String, yes: Boolean): SendResult {
-        val word = if (yes) "Yes" else "No"
-        val question = list.value.find { it.id == questionId } ?: return SendResult.FAILED
-        if (question.answer != null) return SendResult.SENT
-        val now = Instant.now().toString()
-        list.value = list.value.map { if (it.id == questionId) it.copy(answer = word, readAt = it.readAt ?: now) else it } +
-            KidChatMessage(id, "kid", null, null, word, false, questionId, null, now, null, null)
-        return SendResult.SENT
-    }
-}
-
-// ---- Pure helpers, kept when the fake goes. ----
+// ---- Pure helpers. ----
 
 /** The kid's one-tap answer to a parent's message (docs/SPEC.md §12.13). */
 const val OK_THANKS = "OK, thanks"

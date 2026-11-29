@@ -95,3 +95,14 @@ fun parentModeNewsOf(frame: String): ParentModeNews? = try {
 } catch (e: IllegalArgumentException) {
     null
 }
+
+/**
+ * True when a frame says a message was added or changed (docs/SPEC.md §10, `messages_changed`), so the device should
+ * fetch the conversation again. The `messageId` may be a string or null and is not needed here.
+ */
+fun messagesChangedOf(frame: String): Boolean = try {
+    val envelope = Json.parseToJsonElement(frame) as? JsonObject
+    envelope?.get("type")?.jsonPrimitive?.contentOrNull == "messages_changed"
+} catch (e: IllegalArgumentException) {
+    false
+}

@@ -105,7 +105,6 @@ fun ReplyCard(status: KidStatus, look: Look, onOpen: () -> Unit, modifier: Modif
     val scope = rememberCoroutineScope()
     val all by KidMessages.source.messages.collectAsState()
     val closed by ClosedCards.ids.collectAsState()
-    LaunchedEffect(status.parentNames) { FakeKidMessages.seed(status.parentNames) }
     val m = cardMessage(all, closed) ?: return
     LaunchedEffect(m.id) { KidMessages.source.read(context, listOf(m.id)) }
     var error by remember(m.id) { mutableStateOf<String?>(null) }
@@ -216,7 +215,6 @@ fun MessagesSheet(status: KidStatus, look: Look, onDone: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val all by KidMessages.source.messages.collectAsState()
-    LaunchedEffect(status.parentNames) { FakeKidMessages.seed(status.parentNames) }
     LaunchedEffect(all.size) {
         val unread = all.filter { it.fromParent && it.readAt == null }.map { it.id }
         if (unread.isNotEmpty()) KidMessages.source.read(context, unread)
