@@ -1,17 +1,21 @@
 import type { EventItem, EventPage, ParentModeDuration, TimeRequest } from '@screentime/schemas';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Hand, Info, Loader2, MessageCircle, Minus, Plus, RefreshCw, ShieldAlert, ShieldCheck, Siren } from 'lucide-react';
+import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { DURATIONS } from '@/components/devices-panel';
+import { MessagesPanel, useConversations } from '@/components/messages-panel';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ApiError } from '@/lib/api';
 import { saveAppRule } from '@/lib/apps';
 import { api, useAuth } from '@/lib/auth';
 import { formatDuration } from '@/lib/format';
 import { type EventTone, eventView, pendingAppApprovals, pendingParentModeRequests, whenText } from '@/lib/inbox';
+import { type InboxSearch, type InboxTab, openingTab, unseenKids } from '@/lib/messages';
 import { splitByKind } from '@/lib/shared';
 import { POOL_NAMES } from '@/lib/today';
 import { useKids } from '@/pages/kids';
@@ -303,8 +307,44 @@ function EventRow({ event, timeZone, now }: { event: EventItem; timeZone: string
   );
 }
 
-/** docs/SPEC.md §16.4 and §16.5 Inbox: what waits for an answer at the top, then every event, newest first. */
-export function InboxPage() {
+const LAST_TAB = 'inbox.tab';
+
+function lastUsedTab(): InboxTab | null {
+  try {
+    const tab = localStorage.getItem(LAST_TAB);
+    return tab === 'messages' || tab === 'history' ? tab : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * docs/SPEC.md §16.4, §16.5 and §12.13 Inbox: what waits for an answer at the top, then the tabs Messages (one
+ * conversation per kid) and History (every event, newest first).
+ */
+export function InboxPage({ search }: { search: InboxSearch }) {
+  const navigate = useNavigate();
+  const conversations = useConversations();
+  const unseen = unseenKids(conversations.data ?? []);
+  const [tab, setTab] = useState<InboxTab | null>(null);
+  const shown = tab ?? (conversations.data || search.tab || search.kid ? openingTab(search, unseen, lastUsedTab()) : null);
+  const pick = (next: string) => {
+    const value: InboxTab = next === 'history' ? 'history' : 'messages';
+    setTab(value);
+    try {
+      localStorage.setItem(LAST_TAB, value);
+    } catch {
+      // Private windows may refuse; the tab still changes.
+    }
+    void navigate({
+      to: '/inbox',
+      search: value === 'messages' && search.kid ? { tab: value, kid: search.kid } : { tab: value },
+      replace: true,
+    });
+  };
+  const openKid = (kid: string | undefined) =>
+    void navigate({ to: '/inbox', search: kid ? { tab: 'messages', kid } : { tab: 'messages' } });
+
   const auth = useAuth();
   const timeZone = (auth.status === 'signedIn' && auth.me.family?.timezone) || 'UTC';
   const events = useEvents();
@@ -334,58 +374,66 @@ export function InboxPage() {
           ))}
         </section>
       )}
-      <section aria-labelledby="history" className="flex flex-col gap-3">
-        <h2 id="history" className="text-sm font-semibold text-muted">
-          History
-        </h2>
-        {events.isError && !events.data ? (
-          <Card>
-            <CardContent className="flex flex-col items-center gap-4 py-12 text-center">
-              <p className="text-sm text-danger" role="alert">
-                {messageOf(events.error)}
-              </p>
-              <Button variant="outline" onClick={() => void events.refetch()}>
-                <RefreshCw />
-                Try again
-              </Button>
-            </CardContent>
-          </Card>
-        ) : !events.data ? (
-          <Card className="h-64 animate-pulse bg-surface-variant/50" aria-label="Loading" />
-        ) : all.length === 0 ? (
-          <Card>
-            <CardContent className="flex flex-col items-center gap-3 py-16 text-center">
-              <span className="flex size-12 items-center justify-center rounded-full bg-surface-variant text-muted">
-                <MessageCircle className="size-6" />
-              </span>
-              <p className="font-medium">Nothing yet</p>
-              <p className="max-w-sm text-sm text-muted">Requests, messages and changes to time show up here.</p>
-            </CardContent>
-          </Card>
-        ) : (
-          <Card>
-            <CardContent>
-              <ul>
-                {all.map((e) => (
-                  <EventRow key={e.id} event={e} timeZone={timeZone} now={now} />
-                ))}
-              </ul>
-              {events.hasNextPage && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-4 w-full"
-                  disabled={events.isFetchingNextPage}
-                  onClick={() => void events.fetchNextPage()}
-                >
-                  {events.isFetchingNextPage && <Loader2 className="animate-spin" />}
-                  Show older
-                </Button>
-              )}
-            </CardContent>
-          </Card>
-        )}
-      </section>
+      <Tabs value={shown ?? 'messages'} onValueChange={pick}>
+        <TabsList aria-label="Inbox">
+          <TabsTrigger value="messages">{unseen > 0 ? `Messages · ${unseen}` : 'Messages'}</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
+        </TabsList>
+        <TabsContent value="messages">
+          <MessagesPanel kidId={search.kid} onOpen={openKid} />
+        </TabsContent>
+        <TabsContent value="history">
+          <section aria-label="History" className="flex flex-col gap-3">
+            {events.isError && !events.data ? (
+              <Card>
+                <CardContent className="flex flex-col items-center gap-4 py-12 text-center">
+                  <p className="text-sm text-danger" role="alert">
+                    {messageOf(events.error)}
+                  </p>
+                  <Button variant="outline" onClick={() => void events.refetch()}>
+                    <RefreshCw />
+                    Try again
+                  </Button>
+                </CardContent>
+              </Card>
+            ) : !events.data ? (
+              <Card className="h-64 animate-pulse bg-surface-variant/50" aria-label="Loading" />
+            ) : all.length === 0 ? (
+              <Card>
+                <CardContent className="flex flex-col items-center gap-3 py-16 text-center">
+                  <span className="flex size-12 items-center justify-center rounded-full bg-surface-variant text-muted">
+                    <MessageCircle className="size-6" />
+                  </span>
+                  <p className="font-medium">Nothing yet</p>
+                  <p className="max-w-sm text-sm text-muted">Requests, messages and changes to time show up here.</p>
+                </CardContent>
+              </Card>
+            ) : (
+              <Card>
+                <CardContent>
+                  <ul>
+                    {all.map((e) => (
+                      <EventRow key={e.id} event={e} timeZone={timeZone} now={now} />
+                    ))}
+                  </ul>
+                  {events.hasNextPage && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-4 w-full"
+                      disabled={events.isFetchingNextPage}
+                      onClick={() => void events.fetchNextPage()}
+                    >
+                      {events.isFetchingNextPage && <Loader2 className="animate-spin" />}
+                      Show older
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+          </section>
+        </TabsContent>
+      </Tabs>
     </>
   );
 }
