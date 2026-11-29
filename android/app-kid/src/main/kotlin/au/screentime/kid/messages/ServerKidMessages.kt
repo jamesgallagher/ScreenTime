@@ -34,10 +34,14 @@ object ServerKidMessages : KidMessagesSource {
     private val fetchLock = Mutex()
     private var again = false
 
-    /** Fetches the newest page. The service calls this at start, on `messages_changed` and on a new `unreadMessages`. */
-    suspend fun refresh(context: Context) {
-        withApi(context, Unit) { api -> fetch(api) }
-    }
+    /** Reads that did not reach the server yet: sent again with the next fetch (docs/SPEC.md §12.13). */
+    private val pendingReads = mutableSetOf<String>()
+
+    /**
+     * Fetches the newest page; false when the server could not be reached. The service calls this at start, on
+     * `messages_changed` and on a new `unreadMessages`, and keeps its first fetch until one succeeds.
+     */
+    suspend fun refresh(context: Context): Boolean = withApi(context, false) { api -> fetch(api) }
 
     override suspend fun send(context: Context, id: String, body: String, presetId: String?): SendResult =
         withApi(context, SendResult.FAILED) { api -> sendWith(api, id, body, presetId) }
@@ -49,32 +53,57 @@ object ServerKidMessages : KidMessagesSource {
     override suspend fun answer(context: Context, questionId: String, id: String, yes: Boolean): SendResult =
         withApi(context, SendResult.FAILED) { api -> answerWith(api, questionId, id, yes) }
 
-    /** Runs one fetch, or queues a single extra one when a fetch is already running. */
-    internal suspend fun fetch(api: ApiClient) {
+    /** Runs one fetch (or queues a single extra one when a fetch is already running); true when a page came back. */
+    internal suspend fun fetch(api: ApiClient): Boolean {
         if (!fetchLock.tryLock()) {
             again = true
-            return
+            return false
         }
         try {
+            var fetched = false
             do {
                 again = false
-                refreshWith(api)
+                fetched = refreshWith(api)
             } while (again)
+            return fetched
         } finally {
             fetchLock.unlock()
         }
     }
 
-    /** The newest page of the conversation, kept oldest first. A failed fetch keeps what is on screen. */
-    internal suspend fun refreshWith(api: ApiClient) {
+    /**
+     * The newest page of the conversation, kept oldest first; a failed fetch keeps what is on screen. Reads that did
+     * not reach the server are sent again here, so a read lost offline is not lost (docs/SPEC.md §12.13).
+     */
+    internal suspend fun refreshWith(api: ApiClient): Boolean {
         val page = try {
             api.getDeviceMessages(limit = PAGE)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return
+            return false
         }
-        list.value = page.messages.map(::kidChatMessageFrom).sortedBy { Instant.parse(it.createdAt) }
+        var next = page.messages.map(::kidChatMessageFrom).sortedBy { Instant.parse(it.createdAt) }
+        val pending = synchronized(pendingReads) { pendingReads.toSet() }
+        if (pending.isNotEmpty()) {
+            val now = Instant.now().toString()
+            next = next.map { if (it.id in pending && it.fromParent && it.readAt == null) it.copy(readAt = now) else it }
+            postReads(api, pending)
+        }
+        list.value = next
+        return true
+    }
+
+    /** Tells the server these parent messages were read. A failure keeps them for the next fetch. */
+    private suspend fun postReads(api: ApiClient, ids: Set<String>) {
+        try {
+            api.postDeviceMessagesRead(MessagesRead(ids = ids.toList()))
+            synchronized(pendingReads) { pendingReads.removeAll(ids) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Kept, and sent again with the next fetch.
+        }
     }
 
     /** Sends the kid's words, then fetches so the sheet shows them; a fetch that fails does not change the result. */
@@ -94,13 +123,8 @@ object ServerKidMessages : KidMessagesSource {
         list.value = list.value.map {
             if (it.id in ids && it.fromParent && it.readAt == null) it.copy(readAt = now) else it
         }
-        try {
-            api.postDeviceMessagesRead(MessagesRead(ids = ids))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Retried at the next fetch.
-        }
+        synchronized(pendingReads) { pendingReads.addAll(ids) }
+        postReads(api, ids.toSet())
     }
 
     /** One tap on Yes or No: 409 means another device answered, which counts as done. */

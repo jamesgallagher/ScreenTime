@@ -734,7 +734,9 @@ class KidService : Service() {
         messagesLock.withLock {
             val before = lastMessages
             val first = firstMessagesFetch
-            ServerKidMessages.refresh(this)
+            // A fetch that did not reach the server keeps the first-fetch flag, so the conversation the app opens
+            // with is never "new" once it finally arrives (docs/SPEC.md §12.13).
+            if (!ServerKidMessages.refresh(this)) return@withLock
             val after = ServerKidMessages.messages.value
             firstMessagesFetch = false
             lastMessages = after

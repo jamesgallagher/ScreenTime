@@ -5,6 +5,10 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
+/**
+ * Criteria 2 to 4 of CARD-077. Times are fixed instants; 09:40Z is 8:40 pm on 30 November 2026 in Australia/Sydney,
+ * the family's zone, and the parents are Mum and Dad.
+ */
 class KidMessageNewsTest {
     private fun parent(
         id: String,

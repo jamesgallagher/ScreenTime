@@ -67,7 +67,7 @@ object KidMessages {
     var source: KidMessagesSource = ServerKidMessages
 }
 
-// ---- Pure helpers. ----
+// ---- Pure helpers, kept when the fake goes. ----
 
 /** The kid's one-tap answer to a parent's message (docs/SPEC.md §12.13). */
 const val OK_THANKS = "OK, thanks"
