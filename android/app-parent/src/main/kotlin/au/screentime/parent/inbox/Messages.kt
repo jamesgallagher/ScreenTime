@@ -62,8 +62,15 @@ data class Conversation(
 /** A grant or lock-now shown between the messages, read from the events. */
 data class ConversationNote(val id: String, val at: String, val text: String)
 
-/** One kid's conversation, oldest first, with the grants of the same days. */
-data class ConversationView(val messages: List<ChatMessage>, val notes: List<ConversationNote>)
+/**
+ * One kid's conversation, oldest first, with the grants of the same days. [olderBefore] is the cursor for the page
+ * before the oldest message shown; null when nothing older is left.
+ */
+data class ConversationView(
+    val messages: List<ChatMessage>,
+    val notes: List<ConversationNote>,
+    val olderBefore: String? = null,
+)
 
 /**
  * Where messages come from. The real one calls `GET /v1/conversations`, `GET /v1/messages?kidId=` (and the kid's
@@ -74,6 +81,9 @@ interface MessagesSource {
     suspend fun conversations(): List<Conversation>
 
     suspend fun conversation(kidId: String): ConversationView
+
+    /** The page before [before] (a message id), oldest first, with no notes: Show older. */
+    suspend fun older(kidId: String, before: String): ConversationView
 
     /** Sends a parent's message; [id] is made once per attempt, so a retry is not sent twice. */
     suspend fun send(id: String, kidId: String, body: String, question: Boolean): ChatMessage
@@ -92,6 +102,28 @@ object Messages {
 }
 
 // ---- Pure helpers, kept when the fake goes. ----
+
+/**
+ * The newest page fetched again, with the older messages already shown kept above it (docs/SPEC.md §12.13): a refresh
+ * never throws away what Show older loaded, and the cursor stays at the oldest message loaded.
+ */
+fun mergeNewest(current: ConversationView?, newest: ConversationView): ConversationView {
+    if (current == null || current.messages.isEmpty()) return newest
+    val oldestNew = newest.messages.firstOrNull()?.let { Instant.parse(it.createdAt) } ?: return current.copy(notes = newest.notes)
+    val ids = newest.messages.mapTo(HashSet()) { it.id }
+    val kept = current.messages.filter { it.id !in ids && Instant.parse(it.createdAt) <= oldestNew }
+    if (kept.isEmpty()) return newest
+    return ConversationView(kept + newest.messages, newest.notes, current.olderBefore)
+}
+
+/** [older] (a page from Show older) put above what is shown, with its cursor. */
+fun withOlder(current: ConversationView, older: ConversationView): ConversationView {
+    val ids = current.messages.mapTo(HashSet()) { it.id }
+    return current.copy(
+        messages = older.messages.filter { it.id !in ids } + current.messages,
+        olderBefore = older.olderBefore,
+    )
+}
 
 /** Parents' quick replies a new family starts with (docs/SPEC.md §6.1 reply_presets). */
 val DEFAULT_REPLY_PRESETS = listOf("OK", "Calling now", "On my way", "Dinner's ready", "Time to wrap up", "Love you")

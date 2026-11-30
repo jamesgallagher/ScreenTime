@@ -81,6 +81,9 @@ internal sealed class TrayModel(DispatcherQueue ui)
 
     private List<TrayMessage> _messages = [];
 
+    /// <summary>False until the service sent the first conversation since the tray started.</summary>
+    private bool _messagesLoaded;
+
     /// <summary>The kid's conversation with Mum and Dad, oldest first.</summary>
     public IReadOnlyList<TrayMessage> Messages => _messages;
 
@@ -93,11 +96,11 @@ internal sealed class TrayModel(DispatcherQueue ui)
     /// <summary>Called by the pipe with the whole conversation; a parent message that is new since the last one is toasted.</summary>
     public void SetMessages(IReadOnlyList<TrayMessage> messages) => ui.TryEnqueue(() =>
     {
-        var known = _messages.Select(m => m.Id).ToHashSet();
-        var fresh = messages.Where(m => m.FromParent && m.ReadAt is null && !known.Contains(m.Id)).ToList();
+        var fresh = TrayMessageText.ToToast(_messages, messages, first: !_messagesLoaded);
+        _messagesLoaded = true;
         _messages = [.. messages.OrderBy(m => m.CreatedAt)];
         MessagesChanged?.Invoke();
-        if (known.Count > 0) foreach (var m in fresh) ToastRequested?.Invoke(TrayMessageText.Toast(m));
+        foreach (var m in fresh) ToastRequested?.Invoke(TrayMessageText.Toast(m));
     });
 
     /// <summary>These parent messages were on screen.</summary>

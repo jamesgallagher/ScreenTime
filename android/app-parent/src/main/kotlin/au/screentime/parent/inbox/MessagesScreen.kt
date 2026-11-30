@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +63,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import au.screentime.core.model.api.DeviceForm
 import au.screentime.core.model.api.Kid
 import au.screentime.core.model.api.KidKind
@@ -71,6 +75,7 @@ import au.screentime.parent.R
 import au.screentime.parent.kids.formBadge
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
 /** A kid's avatar: a circle in their colour with the initial; a shared device's is slate with a tablet. */
@@ -257,7 +262,8 @@ private fun KidPicker(kids: List<Kid>, onDismiss: () -> Unit, onPick: (String) -
 
 /**
  * One kid's conversation (docs/SPEC.md §12.13, P3): the messages oldest first with day headings and grants between
- * them, then the quick replies, the field and the Yes / No tick box. Opening it marks the kid's messages seen.
+ * them, then the quick replies, the field and the Yes / No tick box. While it is on screen and the app is resumed, the
+ * kid's messages are seen; behind another tab or with the app in the background they are not.
  */
 @Composable
 fun ConversationScreen(vm: MessagesViewModel, kid: Kid?, kidName: String, status: String?, zone: ZoneId) {
@@ -269,8 +275,22 @@ fun ConversationScreen(vm: MessagesViewModel, kid: Kid?, kidName: String, status
     val now = Instant.now()
     val items = state.view?.let { conversationItems(it, now, zone) }.orEmpty()
     val list = rememberLazyListState()
-    LaunchedEffect(items.size) { if (items.isNotEmpty()) list.scrollToItem(items.size - 1) }
+    // To the newest message when one arrives; Show older adds above it, so it does not jump. The Show older row is
+    // the list's first item when it is there.
+    val rows = items.size + if (state.view?.olderBefore != null) 1 else 0
+    LaunchedEffect(items.lastOrNull()?.key) { if (items.isNotEmpty()) list.scrollToItem(rows - 1) }
     val kidId = state.open ?: return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(kidId, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            vm.shown(kidId)
+            try {
+                awaitCancellation()
+            } finally {
+                vm.hidden(kidId)
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -321,6 +341,15 @@ fun ConversationScreen(vm: MessagesViewModel, kid: Kid?, kidName: String, status
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
                 ) {
+                    if (state.view.olderBefore != null) {
+                        item(key = "older") {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                TextButton(onClick = { vm.loadOlder() }, enabled = !state.loadingOlder) {
+                                    Text(if (state.loadingOlder) "Loading…" else "Show older messages")
+                                }
+                            }
+                        }
+                    }
                     items(items, key = { it.key }) { item ->
                         when (item) {
                             is ConversationItem.Day -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

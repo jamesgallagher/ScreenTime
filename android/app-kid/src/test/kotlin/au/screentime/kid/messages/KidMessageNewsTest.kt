@@ -115,4 +115,29 @@ class KidMessageNewsTest {
         )
         assertEquals(emptyList<String>(), notificationsToCancel(listOf("msg:p1", "msg:p2"), messages))
     }
+
+    @Test
+    fun `a start still shows unread parent messages from the last 12 hours that are not showing`() {
+        val now = java.time.Instant.parse("2026-11-30T09:40:00Z")
+        val after = listOf(
+            parent("old", "2026-11-29T21:39:59Z"),
+            parent("edge", "2026-11-29T21:40:00Z"),
+            parent("read", "2026-11-30T09:00:00Z", readAt = "2026-11-30T09:01:00Z"),
+            kid("k1", "2026-11-30T09:10:00Z"),
+            parent("showing", "2026-11-30T09:20:00Z"),
+            parent("p1", "2026-11-30T09:30:00Z"),
+        )
+        val missed = missedParentMessages(after, now, listOf("msg:showing", null, "grant"))
+        assertEquals(listOf("edge", "p1"), missed.map { it.id })
+        assertEquals(emptyList<KidChatMessage>(), missedParentMessages(emptyList(), now, emptyList()))
+    }
+
+    @Test
+    fun `a notification reply went when it was sent or already stored`() {
+        assertTrue(actionWent(au.screentime.kid.ask.SendResult.SENT))
+        assertTrue(actionWent(au.screentime.kid.ask.SendResult.ALREADY_ASKED))
+        assertFalse(actionWent(au.screentime.kid.ask.SendResult.OFFLINE))
+        assertFalse(actionWent(au.screentime.kid.ask.SendResult.FAILED))
+        assertEquals("Your reply “On my way” didn't send. Open Screen Time and try again.", notSentText("On my way"))
+    }
 }

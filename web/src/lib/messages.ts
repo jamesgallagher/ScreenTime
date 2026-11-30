@@ -45,6 +45,8 @@ export interface ConversationNote {
 export interface ConversationView {
   messages: Message[];
   notes: ConversationNote[];
+  /** The cursor for the page before the oldest message shown; null when nothing older is left. */
+  olderBefore: string | null;
 }
 
 /** GET /v1/conversations. */
@@ -56,7 +58,8 @@ export async function fetchConversations(): Promise<Conversation[]> {
 /** GET /v1/messages?kidId=, oldest first, plus the kid's grants since the oldest message. */
 export async function fetchConversation(kidId: string): Promise<ConversationView> {
   const page = await api.get<MessagePage>(`/v1/messages?kidId=${kidId}&limit=100`);
-  const messages = [...page.messages].sort(byTime);
+  // The server's newest-first order reversed, so two messages in one instant keep their order.
+  const messages = [...page.messages].reverse();
   const oldest = messages[0]?.createdAt;
   const notes: ConversationNote[] = [];
   if (oldest) {
@@ -70,7 +73,13 @@ export async function fetchConversation(kidId: string): Promise<ConversationView
       // The grants are a nicety; the conversation shows without them.
     }
   }
-  return { messages, notes: notes.sort((a, b) => a.at.localeCompare(b.at)) };
+  return { messages, notes: notes.sort((a, b) => a.at.localeCompare(b.at)), olderBefore: page.nextBefore };
+}
+
+/** Show older: the page before `before` (a message id), oldest first, with no notes. */
+export async function fetchOlder(kidId: string, before: string): Promise<ConversationView> {
+  const page = await api.get<MessagePage>(`/v1/messages?kidId=${kidId}&before=${before}&limit=100`);
+  return { messages: [...page.messages].reverse(), notes: [], olderBefore: page.nextBefore };
 }
 
 /** POST /v1/messages. Also marks the kid's unseen messages seen. */
@@ -141,6 +150,26 @@ export const MESSAGE_MAX_LENGTH = 160;
 
 export function byTime(a: { createdAt: string }, b: { createdAt: string }): number {
   return a.createdAt.localeCompare(b.createdAt);
+}
+
+/**
+ * The newest page fetched again, with the older messages already shown kept above it (docs/SPEC.md §12.13): a refresh
+ * never throws away what Show older loaded, and the cursor stays at the oldest message loaded.
+ */
+export function mergeNewest(current: ConversationView | null, newest: ConversationView): ConversationView {
+  if (!current || current.messages.length === 0) return newest;
+  const oldestNew = newest.messages[0]?.createdAt;
+  if (oldestNew === undefined) return { ...current, notes: newest.notes };
+  const ids = new Set(newest.messages.map((m) => m.id));
+  const kept = current.messages.filter((m) => !ids.has(m.id) && m.createdAt <= oldestNew);
+  if (kept.length === 0) return newest;
+  return { messages: [...kept, ...newest.messages], notes: newest.notes, olderBefore: current.olderBefore };
+}
+
+/** `older` (a page from Show older) put above what is shown, with its cursor. */
+export function withOlder(current: ConversationView, older: ConversationView): ConversationView {
+  const ids = new Set(current.messages.map((m) => m.id));
+  return { ...current, messages: [...older.messages.filter((m) => !ids.has(m.id)), ...current.messages], olderBefore: older.olderBefore };
 }
 
 /** Newest message first. */

@@ -49,6 +49,19 @@ public static class TrayMessageText
         return last.CreatedAt >= open.CreatedAt ? last : open;
     }
 
+    /// <summary>
+    /// The parent messages to toast when the service sends the conversation: unread ones whose id was not in the last
+    /// one. Nothing on the first conversation after the tray starts (<paramref name="first"/>), so a login never toasts
+    /// the whole history; after that even an empty conversation counts, so a kid's very first message from a parent is
+    /// toasted (docs/SPEC.md §12.13).
+    /// </summary>
+    public static IReadOnlyList<TrayMessage> ToToast(IReadOnlyList<TrayMessage> before, IReadOnlyList<TrayMessage> after, bool first)
+    {
+        if (first) return [];
+        var known = before.Select(m => m.Id).ToHashSet();
+        return [.. after.Where(m => m.FromParent && m.ReadAt is null && !known.Contains(m.Id))];
+    }
+
     /// <summary>Parent messages not read yet: the number on Messages.</summary>
     public static int UnreadCount(IReadOnlyList<TrayMessage> messages) => messages.Count(m => m.FromParent && m.ReadAt is null);
 
