@@ -1,4 +1,5 @@
 using ScreenTime.Core.Service;
+using ScreenTime.Core.Tray;
 using Xunit;
 
 namespace ScreenTime.Core.Tests;
@@ -65,5 +66,110 @@ public class PipeMessageTests
         Assert.Null(old!.Title);
         // Nothing in front has no title field.
         Assert.Equal("""{"type":"front"}""", PipeMessage.Encode(PipeMessage.Front(null, null)));
+    }
+
+    // CARD-078: the messages line (docs/SPEC.md §12.13).
+    private static readonly TrayMessage KidMessage = new(
+        Id: "m1",
+        Sender: "kid",
+        ByName: null,
+        Body: "OK, thanks",
+        Question: false,
+        AnswerTo: null,
+        Answer: null,
+        CreatedAt: new DateTimeOffset(2026, 11, 30, 8, 44, 0, TimeSpan.Zero),
+        SeenByName: "Dad",
+        ReadAt: null);
+
+    private static readonly TrayMessage ParentQuestion = new(
+        Id: "m2",
+        Sender: "parent",
+        ByName: "Dad",
+        Body: "Did you put the bins out?",
+        Question: true,
+        AnswerTo: null,
+        Answer: "Yes",
+        CreatedAt: new DateTimeOffset(2026, 11, 30, 8, 40, 0, TimeSpan.Zero),
+        SeenByName: null,
+        ReadAt: new DateTimeOffset(2026, 11, 30, 8, 50, 0, TimeSpan.Zero));
+
+    [Fact]
+    public void MessagesRoundTripWithTwoMessages()
+    {
+        var line = PipeMessage.Encode(PipeMessage.MessagesOf([KidMessage, ParentQuestion]));
+        var decoded = PipeMessage.Decode(line);
+
+        Assert.NotNull(decoded);
+        Assert.Equal("messages", decoded!.Type);
+        Assert.NotNull(decoded.Messages);
+        Assert.Equal(2, decoded.Messages!.Count);
+
+        var kid = decoded.Messages[0];
+        Assert.Equal("m1", kid.Id);
+        Assert.Equal("kid", kid.Sender);
+        Assert.Null(kid.ByName);
+        Assert.Equal("OK, thanks", kid.Body);
+        Assert.False(kid.Question);
+        Assert.Null(kid.AnswerTo);
+        Assert.Null(kid.Answer);
+        Assert.Equal(new DateTimeOffset(2026, 11, 30, 8, 44, 0, TimeSpan.Zero), kid.CreatedAt);
+        Assert.Equal("Dad", kid.SeenByName);
+        Assert.Null(kid.ReadAt);
+
+        var parent = decoded.Messages[1];
+        Assert.Equal("m2", parent.Id);
+        Assert.Equal("parent", parent.Sender);
+        Assert.Equal("Dad", parent.ByName);
+        Assert.Equal("Did you put the bins out?", parent.Body);
+        Assert.True(parent.Question);
+        Assert.Null(parent.AnswerTo);
+        Assert.Equal("Yes", parent.Answer);
+        Assert.Equal(new DateTimeOffset(2026, 11, 30, 8, 40, 0, TimeSpan.Zero), parent.CreatedAt);
+        Assert.Null(parent.SeenByName);
+        Assert.Equal(new DateTimeOffset(2026, 11, 30, 8, 50, 0, TimeSpan.Zero), parent.ReadAt);
+    }
+
+    [Fact]
+    public void ReadRoundTrips()
+    {
+        var msg = PipeMessage.Read("request-1", ["id-1", "id-2"]);
+        var decoded = PipeMessage.Decode(PipeMessage.Encode(msg));
+
+        Assert.NotNull(decoded);
+        Assert.Equal("read", decoded!.Type);
+        Assert.Equal("request-1", decoded.Id);
+        Assert.Equal(new[] { "id-1", "id-2" }, decoded.Ids);
+    }
+
+    [Fact]
+    public void AnswerQuestionRoundTrips()
+    {
+        var msg = PipeMessage.AnswerQuestion("request-1", "question-1", yes: true);
+        var line = PipeMessage.Encode(msg);
+        var decoded = PipeMessage.Decode(line);
+
+        Assert.Equal(msg, decoded);
+        Assert.Equal("answer-question", decoded!.Type);
+        Assert.Equal("request-1", decoded.Id);
+        Assert.Equal("question-1", decoded.QuestionId);
+        Assert.True(decoded.Yes);
+        Assert.Contains("\"type\":\"answer-question\"", line);
+        Assert.Contains("\"questionId\"", line);
+        Assert.Contains("\"yes\":true", line);
+    }
+
+    // CARD-078 criterion 4: the source-generated context knows every new type. Encode serializes through
+    // PipeJsonContext.Default.PipeMessage, so a missing TrayMessage entry throws here.
+    [Fact]
+    public void NewLinesAreInTheAotContext()
+    {
+        Assert.Equal("""{"type":"messages","messages":[]}""", PipeMessage.Encode(PipeMessage.MessagesOf([])));
+        Assert.Equal("""{"type":"read","id":"r1","ids":["id-1","id-2"]}""", PipeMessage.Encode(PipeMessage.Read("r1", ["id-1", "id-2"])));
+        Assert.Equal("""{"type":"answer-question","id":"r2","questionId":"question-1","yes":true}""",
+            PipeMessage.Encode(PipeMessage.AnswerQuestion("r2", "question-1", yes: true)));
+
+        var messages = PipeMessage.Decode(PipeMessage.Encode(PipeMessage.MessagesOf([KidMessage, ParentQuestion])));
+        Assert.NotNull(messages!.Messages);
+        Assert.Equal(2, messages.Messages!.Count);
     }
 }
