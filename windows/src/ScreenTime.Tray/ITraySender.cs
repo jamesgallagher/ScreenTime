@@ -17,15 +17,15 @@ internal interface ITraySender
 
     /// <summary>
     /// These parent messages were on screen (docs/SPEC.md §12.13): <c>POST /v1/device/messages/read</c> through the
-    /// service. Not wired yet: the tray marks them read itself until the card adds the pipe line.
+    /// service.
     /// </summary>
-    Task ReadMessagesAsync(IReadOnlyList<string> ids) => Task.CompletedTask;
+    Task ReadMessagesAsync(IReadOnlyList<string> ids);
 
     /// <summary>
     /// Yes or No under a parent's question (docs/SPEC.md §12.13): <c>POST /v1/device/messages/{id}/answer</c> through
-    /// the service. Not wired yet: the tray keeps the answer itself until the card adds the pipe line.
+    /// the service.
     /// </summary>
-    Task<SendResult> AnswerAsync(string questionId, bool yes) => Task.FromResult(SendResult.Sent);
+    Task<SendResult> AnswerAsync(string questionId, bool yes);
 
     /// <summary>"I'm the parent": asks every parent to approve parent mode (docs/SPEC.md §12.3).</summary>
     Task<SendResult> RequestParentModeAsync() => Task.FromResult(SendResult.Offline);

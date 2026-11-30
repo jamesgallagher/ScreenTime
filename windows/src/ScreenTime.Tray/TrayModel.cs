@@ -80,7 +80,6 @@ internal sealed class TrayModel(DispatcherQueue ui)
     // stay in the tray. The kid's own messages really go, through Sender.MessageAsync. ----
 
     private List<TrayMessage> _messages = [];
-    private bool _exampled;
 
     /// <summary>The kid's conversation with Mum and Dad, oldest first.</summary>
     public IReadOnlyList<TrayMessage> Messages => _messages;
@@ -96,27 +95,10 @@ internal sealed class TrayModel(DispatcherQueue ui)
     {
         var known = _messages.Select(m => m.Id).ToHashSet();
         var fresh = messages.Where(m => m.FromParent && m.ReadAt is null && !known.Contains(m.Id)).ToList();
-        _exampled = true;
         _messages = [.. messages.OrderBy(m => m.CreatedAt)];
         MessagesChanged?.Invoke();
         if (known.Count > 0) foreach (var m in fresh) ToastRequested?.Invoke(TrayMessageText.Toast(m));
     });
-
-    /// <summary>The example conversation, from the family's first parent, until the pipe sends the real one.</summary>
-    public void ExampleMessages()
-    {
-        if (_exampled || Status is not { ParentNames.Count: > 0 } s) return;
-        _exampled = true;
-        var first = s.ParentNames[0];
-        var now = DateTimeOffset.UtcNow;
-        _messages =
-        [
-            new("ex-1", "kid", null, "Can I have more time?", false, null, null, now.AddMinutes(-70), first, null),
-            new("ex-2", "parent", first, "Homework first, then yes", false, null, null, now.AddMinutes(-68), null, now.AddMinutes(-67)),
-            new("ex-3", "parent", first, "Ten more minutes then come and set the table please", false, null, null, now.AddMinutes(-2), null, null),
-        ];
-        MessagesChanged?.Invoke();
-    }
 
     /// <summary>These parent messages were on screen.</summary>
     public void MarkRead(IReadOnlyList<string> ids)
