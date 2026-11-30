@@ -104,6 +104,11 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
     private readonly Dictionary<string, HashSet<string>> _readsPending = new();
     private readonly Lock _readsGate = new();
 
+    /// <summary>One conversation fetch at a time per SID (docs/SPEC.md §12.13). Every trigger (a frame, a sync, a read, an
+    /// answer, the tray's own message) starts its own fetch; without this, an older page that comes back after a newer
+    /// one would replace it on the tray, and the tray would toast a message it already showed.</summary>
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _fetchGates = new();
+
     private sealed class KidSession(uint sessionId, string sid, TrayHost tray, CancellationTokenSource cts, ProgramClock programs, TitleClock titles)
     {
         public uint SessionId { get; } = sessionId;
@@ -1298,11 +1303,6 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
         await s.Tray.SendAsync(PipeMessage.GamesOf(games.Select(g => new GameShortcut(g.Id, g.Label, g.ExePath)).ToList()));
     }
 
-    /// <summary>
-    /// Fetches the kid's conversation from the server and sends it to every tray of that SID (CARD-078, docs/SPEC.md §12.13).
-    /// A read the server did not confirm is sent again first: there is no offline queue, only the next fetch.
-    /// Never throws, and never takes the service lock: it runs on <c>Task.Run</c> beside the loops.
-    /// </summary>
     /// <summary>True when the conversation should be fetched again: a read is still to send, or the snapshot's unread count moved.</summary>
     private bool MessagesMayHaveMoved(string sid, int unreadMessages) =>
         PendingReads(sid).Count > 0 || !_unreadMessages.TryGetValue(sid, out var last) || last != unreadMessages;
@@ -1334,9 +1334,24 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
         }
     }
 
+    /// <summary>
+    /// Fetches the kid's conversation from the server and sends it to every tray of that SID (CARD-078, docs/SPEC.md §12.13).
+    /// A read the server did not confirm is sent again first: there is no offline queue, only the next fetch. One fetch
+    /// runs at a time per SID, so each page the trays get is newer than the one before.
+    /// Never throws, and never takes the service lock: it runs on <c>Task.Run</c> beside the loops.
+    /// </summary>
     private async Task FetchMessages(string sid)
     {
         if (Api(sid) is not { } api) return;
+        var gate = _fetchGates.GetOrAdd(sid, _ => new SemaphoreSlim(1, 1));
+        try
+        {
+            await gate.WaitAsync(_stopping);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
         try
         {
             var retry = PendingReads(sid);
@@ -1361,6 +1376,10 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
         catch (Exception e)
         {
             logger.LogWarning("{Kid}: could not fetch messages ({Message})", KidName(sid), e.Message);
+        }
+        finally
+        {
+            gate.Release();
         }
     }
 
