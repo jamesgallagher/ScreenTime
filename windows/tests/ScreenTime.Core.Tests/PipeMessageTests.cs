@@ -1,5 +1,4 @@
 using ScreenTime.Core.Service;
-using ScreenTime.Core.Tray;
 using Xunit;
 
 namespace ScreenTime.Core.Tests;
@@ -69,27 +68,27 @@ public class PipeMessageTests
     }
 
     // CARD-078: the messages line (docs/SPEC.md §12.13).
-    private static readonly TrayMessage KidMessage = new(
+    private static readonly PipeChatMessage KidMessage = new(
         Id: "m1",
         Sender: "kid",
-        ByName: null,
         Body: "OK, thanks",
         Question: false,
+        CreatedAt: new DateTimeOffset(2026, 11, 30, 8, 44, 0, TimeSpan.Zero),
+        ByName: null,
         AnswerTo: null,
         Answer: null,
-        CreatedAt: new DateTimeOffset(2026, 11, 30, 8, 44, 0, TimeSpan.Zero),
         SeenByName: "Dad",
         ReadAt: null);
 
-    private static readonly TrayMessage ParentQuestion = new(
+    private static readonly PipeChatMessage ParentQuestion = new(
         Id: "m2",
         Sender: "parent",
-        ByName: "Dad",
         Body: "Did you put the bins out?",
         Question: true,
+        CreatedAt: new DateTimeOffset(2026, 11, 30, 8, 40, 0, TimeSpan.Zero),
+        ByName: "Dad",
         AnswerTo: null,
         Answer: "Yes",
-        CreatedAt: new DateTimeOffset(2026, 11, 30, 8, 40, 0, TimeSpan.Zero),
         SeenByName: null,
         ReadAt: new DateTimeOffset(2026, 11, 30, 8, 50, 0, TimeSpan.Zero));
 
@@ -159,7 +158,7 @@ public class PipeMessageTests
     }
 
     // CARD-078 criterion 4: the source-generated context knows every new type. Encode serializes through
-    // PipeJsonContext.Default.PipeMessage, so a missing TrayMessage entry throws here.
+    // PipeJsonContext.Default.PipeMessage, so a missing PipeChatMessage entry throws here.
     [Fact]
     public void NewLinesAreInTheAotContext()
     {
@@ -171,5 +170,11 @@ public class PipeMessageTests
         var messages = PipeMessage.Decode(PipeMessage.Encode(PipeMessage.MessagesOf([KidMessage, ParentQuestion])));
         Assert.NotNull(messages!.Messages);
         Assert.Equal(2, messages.Messages!.Count);
+
+        // A message with every nullable field null serializes (no nulls written) and comes back.
+        var bare = new PipeChatMessage("m3", "kid", "hello", false, new DateTimeOffset(2026, 11, 30, 9, 0, 0, TimeSpan.Zero));
+        var bareDecoded = PipeMessage.Decode(PipeMessage.Encode(PipeMessage.MessagesOf([bare])));
+        Assert.NotNull(bareDecoded!.Messages);
+        Assert.Equal(bare, bareDecoded.Messages![0]);
     }
 }

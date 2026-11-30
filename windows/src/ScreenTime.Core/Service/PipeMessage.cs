@@ -14,7 +14,7 @@ public sealed record PipeMessage(string Type, string? Id = null, string? Text = 
     string? KidName = null, long? RemainingSec = null, [property: JsonPropertyName("locked")] bool? IsLocked = null, bool? Offline = null, TrayStatus? View = null,
     int? Minutes = null, string? Reason = null, string? PresetId = null, SendResult? Result = null, bool? Approved = null, IReadOnlyList<GameShortcut>? Games = null,
     string? Program = null, string? Title = null, UpdateView? Update = null,
-    IReadOnlyList<TrayMessage>? Messages = null, IReadOnlyList<string>? Ids = null, string? QuestionId = null, bool? Yes = null)
+    IReadOnlyList<PipeChatMessage>? Messages = null, IReadOnlyList<string>? Ids = null, string? QuestionId = null, bool? Yes = null)
 {
     /// <summary>"Check for updates" (tray to service, parent mode only): one extra check at the next tick (docs/SPEC.md §12.11).</summary>
     public static PipeMessage CheckForUpdates(string id) => new("update-check", Id: id);
@@ -88,7 +88,7 @@ public sealed record PipeMessage(string Type, string? Id = null, string? Text = 
     public static PipeMessage Front(string? program, string? label, string? title = null) => new("front", Text: label, Program: program, Title: title);
 
     /// <summary>The kid's conversation with Mum and Dad, oldest first, the newest 100 (service to tray; docs/SPEC.md §12.13).</summary>
-    public static PipeMessage MessagesOf(IReadOnlyList<TrayMessage> messages) => new("messages", Messages: messages);
+    public static PipeMessage MessagesOf(IReadOnlyList<PipeChatMessage> messages) => new("messages", Messages: messages);
 
     /// <summary>Mark these messages read (tray to service), answered with <c>reply</c>.</summary>
     public static PipeMessage Read(string id, IReadOnlyList<string> ids) => new("read", Id: id, Ids: ids);
@@ -104,8 +104,7 @@ public sealed record PipeMessage(string Type, string? Id = null, string? Text = 
     {
         try
         {
-            var message = JsonSerializer.Deserialize(line, PipeJsonContext.Default.PipeMessage);
-            return message?.Type is null ? null : message;
+            return JsonSerializer.Deserialize(line, PipeJsonContext.Default.PipeMessage);
         }
         catch (JsonException)
         {
@@ -114,11 +113,14 @@ public sealed record PipeMessage(string Type, string? Id = null, string? Text = 
     }
 }
 
-/// <remarks>
-/// <c>RespectRequiredConstructorParameters</c> is left off: <c>TrayMessage</c> has no constructor defaults, and this
-/// options set drops nulls, so its nullable members (<c>byName</c>, <c>answerTo</c>, …) are absent from a
-/// <c>messages</c> line. <see cref="PipeMessage.Decode"/> still refuses a line without a string <c>type</c>.
-/// </remarks>
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, RespectNullableAnnotations = true, UseStringEnumConverter = true)]
+/// <summary>
+/// One message of the kid's conversation with Mum and Dad on the <c>messages</c> pipe line (docs/SPEC.md §12.13).
+/// Its nullable members are last and defaulted, so a line can leave them out (the context writes no nulls) and still
+/// be read back under <c>RespectRequiredConstructorParameters</c>.
+/// </summary>
+public sealed record PipeChatMessage(string Id, string Sender, string Body, bool Question, DateTimeOffset CreatedAt,
+    string? ByName = null, string? AnswerTo = null, string? Answer = null, string? SeenByName = null, DateTimeOffset? ReadAt = null);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(PipeMessage))]
 internal sealed partial class PipeJsonContext : JsonSerializerContext;

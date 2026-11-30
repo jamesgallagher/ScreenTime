@@ -139,18 +139,11 @@ internal static class DemoStatus
             return state == "offline" ? SendResult.Offline : SendResult.Sent;
         }
 
-        public Task ReadMessagesAsync(IReadOnlyList<string> ids)
-        {
-            TrayLog.Write($"demo: read {ids.Count}");
-            return Task.CompletedTask;
-        }
+        // demo: nothing leaves the PC in a demo run (CARD-078).
+        public Task ReadMessagesAsync(IReadOnlyList<string> ids) => Task.CompletedTask;
 
-        public async Task<SendResult> AnswerAsync(string questionId, bool yes)
-        {
-            TrayLog.Write($"demo: answer {questionId} {(yes ? "yes" : "no")}");
-            await Task.Delay(600);
-            return state == "offline" ? SendResult.Offline : SendResult.Sent;
-        }
+        // demo: nothing leaves the PC in a demo run (CARD-078).
+        public Task<SendResult> AnswerAsync(string questionId, bool yes) => Task.FromResult(SendResult.Sent);
 
         /// <summary>Dad says no after 4 s; "offline" cannot reach anyone. The code is 123456.</summary>
         public async Task<SendResult> RequestParentModeAsync()

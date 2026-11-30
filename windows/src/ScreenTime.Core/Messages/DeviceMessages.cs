@@ -1,5 +1,6 @@
 using System.Globalization;
 using ScreenTime.Core.Api;
+using ScreenTime.Core.Service;
 using ScreenTime.Core.Tray;
 
 namespace ScreenTime.Core.Messages;
@@ -34,4 +35,12 @@ public static class DeviceMessages
 
         return result;
     }
+
+    /// <summary>The tray's shape on the pipe's <c>messages</c> line.</summary>
+    public static IReadOnlyList<PipeChatMessage> ToPipe(IReadOnlyList<TrayMessage> messages) =>
+        [.. messages.Select(m => new PipeChatMessage(m.Id, m.Sender, m.Body, m.Question, m.CreatedAt, m.ByName, m.AnswerTo, m.Answer, m.SeenByName, m.ReadAt))];
+
+    /// <summary>The pipe's <c>messages</c> line as the tray shows it.</summary>
+    public static IReadOnlyList<TrayMessage> FromPipe(IReadOnlyList<PipeChatMessage> messages) =>
+        [.. messages.Select(m => new TrayMessage(m.Id, m.Sender, m.ByName, m.Body, m.Question, m.AnswerTo, m.Answer, m.CreatedAt, m.SeenByName, m.ReadAt))];
 }

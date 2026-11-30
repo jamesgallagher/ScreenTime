@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
+using ScreenTime.Core.Messages;
 using ScreenTime.Core.Service;
 using ScreenTime.Core.Tray;
 
@@ -70,7 +71,7 @@ internal sealed partial class TrayPipe(string pipeName, bool dryLock, TrayModel 
                             if (message.Messages is { } messages)
                             {
                                 log($"messages: {messages.Count}");
-                                model.SetMessages(messages);
+                                model.SetMessages(DeviceMessages.FromPipe(messages));
                             }
                             break;
                         case "view":

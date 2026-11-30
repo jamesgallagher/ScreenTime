@@ -1,6 +1,7 @@
 using System.Globalization;
 using ScreenTime.Core.Api;
 using ScreenTime.Core.Messages;
+using ScreenTime.Core.Tray;
 using Xunit;
 
 namespace ScreenTime.Core.Tests;
@@ -90,5 +91,42 @@ public class DeviceMessagesTests
         var list = DeviceMessages.ToTray(page);
 
         Assert.Empty(list);
+    }
+
+    [Fact]
+    public void ToPipeAndFromPipeKeepEveryField()
+    {
+        // A parent with readAt, a kid with seenByName, and a parent question answered "Yes".
+        var parent = new TrayMessage("p1", "parent", "Dad", "Ten more minutes then come and set the table please",
+            Question: false, AnswerTo: null, Answer: null,
+            CreatedAt: At("2026-11-30T09:46:00Z"), SeenByName: null, ReadAt: At("2026-11-30T09:47:00Z"));
+        var kid = new TrayMessage("k1", "kid", null, "OK, thanks",
+            Question: false, AnswerTo: null, Answer: null,
+            CreatedAt: At("2026-11-30T09:45:00Z"), SeenByName: "Dad", ReadAt: null);
+        var question = new TrayMessage("q1", "parent", "Dad", "Did you put the bins out?",
+            Question: true, AnswerTo: null, Answer: "Yes",
+            CreatedAt: At("2026-11-30T09:40:00Z"), SeenByName: null, ReadAt: null);
+
+        var roundTripped = DeviceMessages.FromPipe(DeviceMessages.ToPipe([parent, kid, question]));
+
+        Assert.Equal(3, roundTripped.Count);
+
+        void Same(TrayMessage expected, TrayMessage actual)
+        {
+            Assert.Equal(expected.Id, actual.Id);
+            Assert.Equal(expected.Sender, actual.Sender);
+            Assert.Equal(expected.ByName, actual.ByName);
+            Assert.Equal(expected.Body, actual.Body);
+            Assert.Equal(expected.Question, actual.Question);
+            Assert.Equal(expected.AnswerTo, actual.AnswerTo);
+            Assert.Equal(expected.Answer, actual.Answer);
+            Assert.Equal(expected.CreatedAt, actual.CreatedAt);
+            Assert.Equal(expected.SeenByName, actual.SeenByName);
+            Assert.Equal(expected.ReadAt, actual.ReadAt);
+        }
+
+        Same(parent, roundTripped[0]);
+        Same(kid, roundTripped[1]);
+        Same(question, roundTripped[2]);
     }
 }

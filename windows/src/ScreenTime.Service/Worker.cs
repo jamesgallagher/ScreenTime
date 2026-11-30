@@ -905,8 +905,10 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
         SendResult result;
         try
         {
-            var answer = new MessageAnswer(m.Id!, m.Yes == true ? MessageAnswerAnswer.Yes : MessageAnswerAnswer.No);
-            await api.PostDeviceMessagesAnswerAsync(m.QuestionId!, answer, _stopping);
+            var questionId = m.QuestionId!;
+            var answerId = m.Id!;
+            var answer = new MessageAnswer(answerId, m.Yes == true ? MessageAnswerAnswer.Yes : MessageAnswerAnswer.No);
+            await api.PostDeviceMessagesAnswerAsync(questionId, answer, _stopping);
             result = SendResult.Sent;
         }
         catch (ApiException e) when (e.Status == 409)
@@ -1302,7 +1304,7 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
             var messages = DeviceMessages.ToTray(page);
             _unreadMessages[sid] = TrayMessageText.UnreadCount(messages);
             logger.LogInformation("{Kid}: messages: fetched {Count}, {Unread} unread", KidName(sid), messages.Count, _unreadMessages[sid]);
-            foreach (var s in _sessions.Values.Where(s => s.Sid == sid).ToList()) await s.Tray.SendAsync(PipeMessage.MessagesOf(messages));
+            foreach (var s in _sessions.Values.Where(s => s.Sid == sid).ToList()) await s.Tray.SendAsync(PipeMessage.MessagesOf(DeviceMessages.ToPipe(messages)));
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { }
         catch (Exception e)
