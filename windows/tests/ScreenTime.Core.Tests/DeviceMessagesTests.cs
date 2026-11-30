@@ -33,7 +33,7 @@ public class DeviceMessagesTests
             [
                 Message("m3", MessageSender.Parent, "2026-11-30T09:46:00Z", "Ten more minutes then come and set the table please",
                     byName: "Dad", readAt: "2026-11-30T09:47:00Z"),
-                Message("m2", MessageSender.Kid, "2026-11-30T09:45:00Z", "OK, thanks", seenByName: "Dad"),
+                Message("m2", MessageSender.Kid, "2026-11-30T09:45:00Z", "Yes", answerTo: "m1", seenByName: "Dad"),
                 Message("m1", MessageSender.Parent, "2026-11-30T09:40:00Z", "Did you put the bins out?",
                     byName: "Dad", question: true, answer: "Yes"),
             ],
@@ -62,9 +62,9 @@ public class DeviceMessagesTests
         Assert.Equal("m2", second.Id);
         Assert.Equal("kid", second.Sender);
         Assert.Null(second.ByName);
-        Assert.Equal("OK, thanks", second.Body);
+        Assert.Equal("Yes", second.Body);
         Assert.False(second.Question);
-        Assert.Null(second.AnswerTo);
+        Assert.Equal("m1", second.AnswerTo);
         Assert.Null(second.Answer);
         Assert.Equal(At("2026-11-30T09:45:00Z"), second.CreatedAt);
         Assert.Equal("Dad", second.SeenByName);
@@ -100,8 +100,8 @@ public class DeviceMessagesTests
         var parent = new TrayMessage("p1", "parent", "Dad", "Ten more minutes then come and set the table please",
             Question: false, AnswerTo: null, Answer: null,
             CreatedAt: At("2026-11-30T09:46:00Z"), SeenByName: null, ReadAt: At("2026-11-30T09:47:00Z"));
-        var kid = new TrayMessage("k1", "kid", null, "OK, thanks",
-            Question: false, AnswerTo: null, Answer: null,
+        var kid = new TrayMessage("k1", "kid", null, "Yes",
+            Question: false, AnswerTo: "q1", Answer: null,
             CreatedAt: At("2026-11-30T09:45:00Z"), SeenByName: "Dad", ReadAt: null);
         var question = new TrayMessage("q1", "parent", "Dad", "Did you put the bins out?",
             Question: true, AnswerTo: null, Answer: "Yes",

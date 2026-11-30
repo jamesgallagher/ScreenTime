@@ -216,6 +216,23 @@ try {
   Set-Content (Join-Path $in "go12.txt") "go"
   Wait-GuestFile "step12-done.txt" 60
   Print-Results "checkpoint: guest results so far (after criterion 12)"
+  "--- 5d (host). criterion 12: every message in the conversation is in the panel"
+  Db "select body from kid_messages order by created_at"
+  $c12Bodies = @($script:dbRows | ForEach-Object { "$_".Trim() })
+  $panel = @()
+  if (Test-Path $resultsFile) {
+    $panel = @(Get-Content $resultsFile | Where-Object { $_ -match 'conversation: ' } | ForEach-Object { ($_ -split 'conversation: ', 2)[1].Trim() })
+  }
+  $c12Missing = @()
+  foreach ($b in $c12Bodies) { if ($panel -notcontains $b) { $c12Missing += $b } }
+  "  database messages: $($c12Bodies.Count); panel text lines: $($panel.Count); missing from the panel: $($c12Missing.Count)"
+  foreach ($b in $c12Bodies) { "  db: $b" }
+  foreach ($b in $c12Missing) { "  missing: $b" }
+  if ($c12Bodies.Count -gt 0 -and $c12Missing.Count -eq 0) {
+    "criterion 12 every conversation message is in the panel: PASS"
+  } else {
+    "criterion 12 every conversation message is in the panel: FAIL"
+  }
 
   "--- 5e. criterion 13: the toast with the flyout closed"
   Wait-GuestFile "step13-ready.txt" 60
@@ -254,6 +271,7 @@ if ($c10Kid.Count -gt 0 -and $c10Read.Count -gt 0) { "criterion 10 Coming from t
 if (-not (GuestCriterion "criterion 11 question answered Yes: (PASS|FAIL)$" "criterion 11 question answered Yes (guest)")) { $hostFail = $true }
 if ($c11IdOk) { "criterion 11 answer_to is the question id: PASS" } else { "criterion 11 answer_to is the question id: FAIL"; $hostFail = $true }
 if (-not (GuestCriterion "criterion 12 conversation panel: (PASS|FAIL)$" "criterion 12 conversation panel (guest)")) { $hostFail = $true }
+if ($c12Bodies.Count -gt 0 -and $c12Missing.Count -eq 0) { "criterion 12 every conversation message is in the panel: PASS" } else { "criterion 12 every conversation message is in the panel: FAIL"; $hostFail = $true }
 if (-not (GuestCriterion "criterion 13 toast: (PASS|FAIL)$" "criterion 13 toast (guest)")) { $hostFail = $true }
 "  psql evidence, criterion 9 (the parent message's read_at):"
 "    $c9Row"

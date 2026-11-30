@@ -99,6 +99,11 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
     /// only fetches again when the snapshot's count differs from it.</summary>
     private readonly ConcurrentDictionary<string, int> _unreadMessages = new();
 
+    /// <summary>Reads the server has not confirmed yet, per SID: a failed read goes again with the next fetch (docs/SPEC.md
+    /// §12.13, "no offline queue"). Guarded by <see cref="_readsGate"/>.</summary>
+    private readonly Dictionary<string, HashSet<string>> _readsPending = new();
+    private readonly Lock _readsGate = new();
+
     private sealed class KidSession(uint sessionId, string sid, TrayHost tray, CancellationTokenSource cts, ProgramClock programs, TitleClock titles)
     {
         public uint SessionId { get; } = sessionId;
@@ -896,6 +901,8 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
         catch (Exception e) { result = SendResults.Of(e); }
         logger.LogInformation("{Kid}: messages read sent, {Result}", KidName(s.Sid), result);
         await s.Tray.SendAsync(PipeMessage.Reply(m.Id!, result));
+        if (result == SendResult.Sent) ClearReads(s.Sid, m.Ids!);
+        else RememberReads(s.Sid, m.Ids!);
         if (result != SendResult.Offline) await FetchMessages(s.Sid);
     }
 
@@ -1145,8 +1152,8 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
                 foreach (var text in toasts) await SendToast(s, text);
                 await SendGames(s);
             }
-            // The snapshot's unread count changed, so the conversation may have moved.
-            if (!_unreadMessages.TryGetValue(sid, out var lastUnread) || lastUnread != c.State.UnreadMessages) _ = Task.Run(() => FetchMessages(sid));
+            // The snapshot's unread count changed, or a read is still waiting to be sent: the conversation may have moved.
+            if (MessagesMayHaveMoved(sid, c.State.UnreadMessages)) _ = Task.Run(() => FetchMessages(sid));
         }
     }
 
@@ -1293,13 +1300,57 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
 
     /// <summary>
     /// Fetches the kid's conversation from the server and sends it to every tray of that SID (CARD-078, docs/SPEC.md §12.13).
+    /// A read the server did not confirm is sent again first: there is no offline queue, only the next fetch.
     /// Never throws, and never takes the service lock: it runs on <c>Task.Run</c> beside the loops.
     /// </summary>
+    /// <summary>True when the conversation should be fetched again: a read is still to send, or the snapshot's unread count moved.</summary>
+    private bool MessagesMayHaveMoved(string sid, int unreadMessages) =>
+        PendingReads(sid).Count > 0 || !_unreadMessages.TryGetValue(sid, out var last) || last != unreadMessages;
+
+    /// <summary>This read is remembered until the server takes it.</summary>
+    private void RememberReads(string sid, IReadOnlyList<string> ids)
+    {
+        lock (_readsGate)
+        {
+            if (!_readsPending.TryGetValue(sid, out var set)) _readsPending[sid] = set = [];
+            foreach (var id in ids) set.Add(id);
+        }
+    }
+
+    /// <summary>The reads this SID still has to send.</summary>
+    private List<string> PendingReads(string sid)
+    {
+        lock (_readsGate) return _readsPending.TryGetValue(sid, out var set) ? [.. set] : [];
+    }
+
+    /// <summary>The server took these reads: forget them.</summary>
+    private void ClearReads(string sid, IReadOnlyList<string> ids)
+    {
+        lock (_readsGate)
+        {
+            if (!_readsPending.TryGetValue(sid, out var set)) return;
+            foreach (var id in ids) set.Remove(id);
+            if (set.Count == 0) _readsPending.Remove(sid);
+        }
+    }
+
     private async Task FetchMessages(string sid)
     {
         if (Api(sid) is not { } api) return;
         try
         {
+            var retry = PendingReads(sid);
+            if (retry.Count > 0)
+            {
+                try
+                {
+                    await api.PostDeviceMessagesReadAsync(new MessagesRead(retry), _stopping);
+                    ClearReads(sid, retry);
+                    logger.LogInformation("{Kid}: messages read sent again, {Count} ids", KidName(sid), retry.Count);
+                }
+                catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { return; }
+                catch (Exception e) { logger.LogWarning("{Kid}: could not send the messages read again ({Message})", KidName(sid), e.Message); }
+            }
             var page = await api.GetDeviceMessagesAsync(_stopping);
             var messages = DeviceMessages.ToTray(page);
             _unreadMessages[sid] = TrayMessageText.UnreadCount(messages);
