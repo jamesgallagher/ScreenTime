@@ -1,5 +1,7 @@
 package au.screentime.kid.messages
 
+import au.screentime.kid.ask.SendResult
+import java.time.Duration
 import java.time.Instant
 
 /*
@@ -20,6 +22,28 @@ fun newParentMessages(
     val seen = before.mapTo(HashSet()) { it.id }
     return after.filter { it.fromParent && it.id !in seen }.sortedBy { Instant.parse(it.createdAt) }
 }
+
+/** How far back a start still shows a parent's unread message as a notification (docs/SPEC.md §12.13). */
+val MISSED_WINDOW: Duration = Duration.ofHours(12)
+
+/**
+ * The parent messages a start should still show: unread, from the last [MISSED_WINDOW] before [now], and not already on
+ * screen as a notification (by its `msg:<id>` tag in [activeTags]), oldest first. A message sent while the phone was
+ * off or the app was stopped is not lost; one already showing is not shown again.
+ */
+fun missedParentMessages(after: List<KidChatMessage>, now: Instant, activeTags: List<String?>): List<KidChatMessage> {
+    val showing = activeTags.filterNotNull().toSet()
+    val since = now.minus(MISSED_WINDOW)
+    return after
+        .filter { it.fromParent && it.readAt == null && "msg:${it.id}" !in showing && Instant.parse(it.createdAt) >= since }
+        .sortedBy { Instant.parse(it.createdAt) }
+}
+
+/** A Reply, Yes or No from a notification went: sent, or already stored. Anything else tells the kid it did not. */
+fun actionWent(result: SendResult): Boolean = result == SendResult.SENT || result == SendResult.ALREADY_ASKED
+
+/** The words of the notification that says a reply from a notification did not go. */
+fun notSentText(words: String): String = "Your reply “$words” didn't send. Open Screen Time and try again."
 
 /**
  * A locked phone buzzes once for a parent's new message. Only a phone, only while blocked, and only when the screen

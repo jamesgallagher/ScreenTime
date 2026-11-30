@@ -41,6 +41,12 @@ describe('eventView', () => {
       detail: '“Can I stay at Sam’s?”',
       tone: 'message',
     });
+    expect(eventView(event('kid_message', { body: 'Yes', answerTo: { messageId: 'q1', body: 'Did you feed the dog?' } }), TZ)).toEqual({
+      text: 'Alex said Yes',
+      detail: 'to “Did you feed the dog?”',
+      tone: 'message',
+    });
+    expect(eventView(event('kid_message', { body: 'Hi', answerTo: null }), TZ).text).toBe('Message from Alex');
     expect(eventView(event('kid_message.seen', { messageId: 'm1', byName: 'Mum' }), TZ).text).toBe("Mum saw Alex's message");
   });
 

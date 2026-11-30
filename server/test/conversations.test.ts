@@ -300,7 +300,7 @@ describe.skipIf(!url)('messages both ways (CARD-076 criteria 3 to 11 and 19)', (
     expect(listed.body.events.some((event: { payload: { messageId?: string } }) => event.payload.messageId === id)).toBe(true);
   });
 
-  it('7. Reply marks seen: after two kid messages Dad’s reply sets seenAt and seenByName Dad on both, with exactly two kid_message.seen events', async () => {
+  it('7. Reply marks seen: after two kid messages Dad’s reply sets seenAt and seenByName Dad on both; the reply is the history, so no kid_message.seen events (changed after the cross review)', async () => {
     await sendKid(alexPhone, 'Can you call me? Bus is late');
     await sendKid(alexPhone, 'Hello?');
     const replyId = await sendParent(dad, alexId, 'Calling now');
@@ -316,7 +316,7 @@ describe.skipIf(!url)('messages both ways (CARD-076 criteria 3 to 11 and 19)', (
     }
 
     const seenEvents = await db.select().from(events).where(eq(events.kind, 'kid_message.seen'));
-    expect(seenEvents).toHaveLength(2);
+    expect(seenEvents).toHaveLength(0);
   });
 
   it('8. Seen route: Mum marks two → { seen: 2 }, again → { seen: 0 } with no new event, Sam → { seen: 0 }, another family → 404', async () => {

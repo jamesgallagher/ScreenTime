@@ -14,15 +14,19 @@ import {
   canSend,
   type Conversation,
   conversationItems,
+  type ConversationView,
   fetchConversation,
   fetchConversations,
+  fetchOlder,
   fetchReplyPresets,
   lastLine,
   markKidSeen,
   MESSAGE_MAX_LENGTH,
   type Message,
+  mergeNewest,
   metaLine,
   sendMessage,
+  withOlder,
 } from '@/lib/messages';
 import { isShared, poolLabel, poolsShown } from '@/lib/shared';
 import { poolView } from '@/lib/today';
@@ -242,6 +246,15 @@ function ConversationPane({
   });
   const endRef = useRef<HTMLDivElement>(null);
   const kidName = kid?.name ?? 'Kid';
+  // What is shown: the newest page, with whatever Show older loaded kept above it across refreshes.
+  const [shown, setShown] = useState<ConversationView | null>(null);
+  useEffect(() => {
+    if (view.data) setShown((prev) => mergeNewest(prev, view.data));
+  }, [view.data]);
+  const older = useMutation({
+    mutationFn: (before: string) => fetchOlder(kidId, before),
+    onSuccess: (page) => setShown((prev) => (prev ? withOlder(prev, page) : prev)),
+  });
 
   // Opening a conversation means a parent has seen every message in it (docs/SPEC.md §12.13).
   useEffect(() => {
@@ -253,12 +266,14 @@ function ConversationPane({
     });
   }, [kidId, queryClient, view.dataUpdatedAt]);
 
+  // To the newest message when one arrives; Show older adds above it, so it does not jump.
+  const newestId = shown?.messages.at(-1)?.id;
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' });
-  }, [view.data?.messages.length]);
+  }, [newestId]);
 
   const now = new Date();
-  const items = view.data ? conversationItems(view.data, now, timeZone) : [];
+  const items = shown ? conversationItems(shown, now, timeZone) : [];
   const status = statusLine(todayKid);
 
   return (
@@ -284,7 +299,7 @@ function ConversationPane({
               Try again
             </Button>
           </div>
-        ) : !view.data ? (
+        ) : !shown ? (
           <Loader2 className="m-auto size-6 animate-spin text-muted" aria-label="Loading" />
         ) : items.length === 0 ? (
           <p className="m-auto max-w-xs text-center text-sm text-muted">
@@ -292,6 +307,23 @@ function ConversationPane({
           </p>
         ) : (
           <div className="mt-auto flex flex-col gap-2">
+            {shown.olderBefore && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="self-center"
+                disabled={older.isPending}
+                onClick={() => shown.olderBefore && older.mutate(shown.olderBefore)}
+              >
+                {older.isPending ? <Loader2 className="animate-spin" /> : null}
+                Show older messages
+              </Button>
+            )}
+            {older.error && (
+              <p role="alert" className="self-center text-sm text-danger">
+                {messageOf(older.error)}
+              </p>
+            )}
             {items.map((item) =>
               item.type === 'day' ? (
                 <p key={item.key} className="self-center py-1 text-xs text-muted">

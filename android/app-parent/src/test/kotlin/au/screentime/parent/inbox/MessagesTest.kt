@@ -115,4 +115,36 @@ class MessagesTest {
         assertEquals(listOf("OK", "Calling now", "On my way", "Dinner's ready", "Time to wrap up", "Love you"), DEFAULT_REPLY_PRESETS)
         assertEquals(3, QUICK_REPLIES_SHOWN)
     }
+
+    @Test
+    fun `a refresh keeps the older messages Show older loaded, and their cursor`() {
+        val old1 = kid(id = "o1", at = "2026-11-29T01:00:00Z")
+        val old2 = kid(id = "o2", at = "2026-11-29T02:00:00Z")
+        val a = kid(id = "a", at = "2026-11-30T04:00:00Z")
+        val b = kid(id = "b", at = "2026-11-30T04:10:00Z")
+        val c = kid(id = "c", at = "2026-11-30T04:20:00Z")
+        val shown = ConversationView(listOf(old1, old2, a, b), emptyList(), olderBefore = "o1")
+        // The newest page slid on by one: c came in, a dropped off its bottom.
+        val newest = ConversationView(listOf(b, c), emptyList(), olderBefore = "b")
+        val merged = mergeNewest(shown, newest)
+        assertEquals(listOf("o1", "o2", "a", "b", "c"), merged.messages.map { it.id })
+        assertEquals("o1", merged.olderBefore)
+    }
+
+    @Test
+    fun `with nothing older shown, a refresh is just the newest page`() {
+        val newest = ConversationView(listOf(kid(id = "b")), emptyList(), olderBefore = "b")
+        assertEquals(newest, mergeNewest(null, newest))
+        assertEquals(newest, mergeNewest(ConversationView(listOf(kid(id = "b")), emptyList(), "b"), newest))
+    }
+
+    @Test
+    fun `Show older puts the page above, without repeats, and takes its cursor`() {
+        val b = kid(id = "b", at = "2026-11-30T04:10:00Z")
+        val shown = ConversationView(listOf(b), emptyList(), olderBefore = "b")
+        val older = ConversationView(listOf(kid(id = "o1", at = "2026-11-29T01:00:00Z"), b), emptyList(), null)
+        val view = withOlder(shown, older)
+        assertEquals(listOf("o1", "b"), view.messages.map { it.id })
+        assertNull(view.olderBefore)
+    }
 }

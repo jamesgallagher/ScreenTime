@@ -1276,8 +1276,19 @@ Kids already send messages to Mum and Dad (Q29, CARD-035), and a parent can only
 - **Notification actions.** An Android notification shows at most three actions. Offer the quick replies as the inline Reply's choices (`RemoteInput` choices), never as extra buttons.
 - **Lock Task.** The block screen runs in Lock Task. The notification shade is hidden there, so the card on the block screen is the only way a locked kid sees a reply. The keyboard already works there (CARD-035's message sheet).
 - **"Seen" on a locked tablet.** It means the screen was on and showed the card or the conversation. A message that arrives while the screen is off is not read until the kid turns the screen on and sees it.
-- **Two parents at once.** Two parents answering at the same moment both get sent; that is fine. Marking messages seen is first-wins, as in CARD-062: one `kid_message.seen` event per message.
+- **Two parents at once.** Two parents answering at the same moment both get sent; that is fine. Marking messages seen is first-wins, as in CARD-062: one `kid_message.seen` event per message, except when a reply marks them (see below).
 - **Shared devices.** A message to a shared device reaches only that device, as a shared device is its own kid row (12.8).
+
+**After the cross review (Claude, 30 Nov 2026, before rollout).** Bugs fixed and small upgrades James asked for:
+
+- **Seen only while on screen (parent app).** A conversation counts as seen when it opens, and on each refresh only while it is on screen with the app resumed. A conversation left open behind another tab, or with the app in the background, no longer marks the kid's new messages seen (which emptied Waiting for you and showed the kid a false "Seen"). The web app already did this.
+- **A reply is its own history.** A parent's reply still marks the kid's messages seen, but writes no `kid_message.seen` events: History shows "Mum replied to Alex", not that and "Mum saw Alex's message" at the same instant. **Got it** and opening the conversation still write them.
+- **Answers name their question.** A kid's Yes / No reads "Alex said Yes", with "to “Did you feed the dog?”" under it, in History and in the parent's notification, from the `answerTo` of the `kid_message` payload.
+- **Show older messages.** The conversation in both parent apps loads the newest 100 and has **Show older messages** at the top while `nextBefore` is set; a refresh keeps what it loaded. The kid's devices still show only their newest page (100 on Android, 50 on Windows).
+- **Kid notification actions that fail.** A Reply, Yes or No from a kid's notification that does not reach the server replaces the notification with "That didn't send" and the words, under its own `unsent:<id>` tag; a tap opens Messages. Before, the notification went away as if it had been sent.
+- **Messages that came while a phone was off.** The first fetch after the kid service starts still shows a notification (never a buzz) for each unread parent message from the last 12 hours that is not already showing.
+- **The PC's first message toasts.** The tray toasts a new parent message after the first conversation it gets from the service, even when that conversation was empty; before, the first message a kid ever got on a PC was never toasted.
+- **Notification switches in the parent app.** Settings gets **Notifications**, the web's switches and words (`GET` / `PUT /v1/me/notification-prefs`), for parity.
 
 ## 13. Notifications
 

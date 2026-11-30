@@ -31,9 +31,9 @@ object ServerMessages : MessagesSource {
 
     override suspend fun conversation(kidId: String): ConversationView {
         val s = session()
-        val messages = s.call { getMessages(kidId = kidId, limit = 100) }.messages
-            .map(::chatMessageFrom)
-            .sortedBy { Instant.parse(it.createdAt) }
+        val page = s.call { getMessages(kidId = kidId, limit = 100) }
+        // The server's newest-first order reversed, so two messages in one instant keep their order.
+        val messages = page.messages.map(::chatMessageFrom).reversed()
         val oldest = messages.firstOrNull()?.createdAt
         val notes = if (oldest == null) {
             emptyList()
@@ -43,7 +43,12 @@ object ServerMessages : MessagesSource {
                 .mapNotNull(::grantNote)
                 .sortedBy { Instant.parse(it.at) }
         }
-        return ConversationView(messages, notes)
+        return ConversationView(messages, notes, page.nextBefore)
+    }
+
+    override suspend fun older(kidId: String, before: String): ConversationView {
+        val page = session().call { getMessages(kidId = kidId, before = before, limit = 100) }
+        return ConversationView(page.messages.map(::chatMessageFrom).reversed(), emptyList(), page.nextBefore)
     }
 
     override suspend fun send(id: String, kidId: String, body: String, question: Boolean): ChatMessage =

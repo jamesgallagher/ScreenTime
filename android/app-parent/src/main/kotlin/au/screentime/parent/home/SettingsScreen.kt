@@ -49,7 +49,10 @@ import au.screentime.parent.inbox.MessagesViewModel
 import au.screentime.parent.inbox.QuickRepliesEditor
 import au.screentime.parent.update.ParentUpdates
 
-/** The Settings tab (docs/SPEC.md §16.4): who is signed in, the app lock, the parent code, and sign out. */
+/**
+ * The Settings tab (docs/SPEC.md §16.4): who is signed in, the app lock, the SOS alarm, which notifications come, the
+ * quick replies, the parent code, and sign out.
+ */
 @Composable
 fun SettingsScreen(me: Me, secure: Boolean, onSignOut: () -> Unit, sosActive: Boolean = false, messages: MessagesViewModel? = null) {
     var showConfirm by remember { mutableStateOf(false) }
@@ -109,6 +112,9 @@ fun SettingsScreen(me: Me, secure: Boolean, onSignOut: () -> Unit, sosActive: Bo
                 }
                 SettingsCard("SOS alarm") {
                     SosAlarmCard()
+                }
+                SettingsCard("Notifications") {
+                    NotificationsCard()
                 }
                 if (messages != null) {
                     SettingsCard("Quick replies") {

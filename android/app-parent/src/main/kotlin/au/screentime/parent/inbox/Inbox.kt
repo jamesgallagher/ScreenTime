@@ -101,7 +101,15 @@ fun eventView(e: EventItem, zone: ZoneId): EventView {
                 )
             }
         }
-        "kid_message" -> EventView("Message from $kid", "“${text(p, "body") ?: ""}”", EventTone.MESSAGE)
+        "kid_message" -> {
+            // A Yes / No answer names its question (docs/SPEC.md §12.13): "Alex said Yes", to “Did you feed the dog?”.
+            val question = (p["answerTo"] as? JsonObject)?.let { text(it, "body") }
+            if (question != null) {
+                EventView("$kid said ${text(p, "body") ?: ""}", "to “$question”", EventTone.MESSAGE)
+            } else {
+                EventView("Message from $kid", "“${text(p, "body") ?: ""}”", EventTone.MESSAGE)
+            }
+        }
         "parent_message" -> EventView(
             if (p["question"]?.let { (it as? JsonPrimitive)?.content } == "true") "$byOrParent asked $kid" else "$byOrParent replied to $kid",
             "“${text(p, "body") ?: ""}”",

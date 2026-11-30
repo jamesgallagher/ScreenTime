@@ -58,7 +58,7 @@ const parentMessageRoute = createRoute({
   summary: "A parent's message to a kid",
   description:
     'A reply or a Yes / No question. Sending the same `id` again returns the stored message with 200. ' +
-      'Also marks every unseen kid message of that kid seen (docs/SPEC.md §12.13).',
+      'Also marks every unseen kid message of that kid seen, with no `kid_message.seen` events: the reply is the history (docs/SPEC.md §12.13).',
   security: bearer,
   request: { body: jsonBody(ParentMessageCreate) },
   responses: {
@@ -265,8 +265,9 @@ export function registerMessageRoutes(app: Router, deps: AppDeps) {
         })
         .returning({ createdAt: kidMessages.createdAt });
       if (!row) throw new Error('message insert returned nothing');
-      // A reply tells the kid the parent has seen their messages (docs/SPEC.md §12.13).
-      await markKidMessagesSeen(tx, familyId, body.kidId, parentId, byName);
+      // A reply tells the kid the parent has seen their messages (docs/SPEC.md §12.13). No "saw" line in
+      // History: the reply's own line says it, and the two would share one instant.
+      await markKidMessagesSeen(tx, familyId, body.kidId, parentId, byName, false);
       const [event] = await tx
         .insert(events)
         .values({

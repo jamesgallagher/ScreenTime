@@ -242,6 +242,35 @@ class Notifier(private val context: Context) {
         manager.notify(tag, requestCode, builder.build())
     }
 
+    /**
+     * In place of a parent message's notification: the kid's Reply, Yes or No from it did not go (offline, or the
+     * server said no). A tap opens Messages to try again; it does not alert again. Its own `unsent:<id>` tag, so a
+     * fetch that finds the message read does not take it down with the message's `msg:<id>`.
+     */
+    fun showNotSent(tag: String, words: String) {
+        cancelMessage(tag)
+        val unsent = "unsent:" + tag.removePrefix("msg:")
+        val requestCode = unsent.hashCode()
+        val openMessages = PendingIntent.getActivity(
+            context,
+            requestCode,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(OPEN_MESSAGES, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val builder = Notification.Builder(context, ANSWER_CHANNEL)
+            .setSmallIcon(R.drawable.ic_status)
+            .setContentTitle("That didn't send")
+            .setContentText(au.screentime.kid.messages.notSentText(words))
+            .setStyle(Notification.BigTextStyle().bigText(au.screentime.kid.messages.notSentText(words)))
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setContentIntent(openMessages)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+        manager.notify(unsent, requestCode, builder.build())
+    }
+
     /** Takes down the message's notification: read here, on another device, or answered. */
     fun cancelMessage(tag: String) {
         manager.cancel(tag, tag.hashCode())
