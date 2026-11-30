@@ -87,7 +87,7 @@ public sealed record PipeMessage(string Type, string? Id = null, string? Text = 
     /// browser window's title, cleaned, only for the four browsers (docs/SPEC.md §12.10); it is left out when null.</summary>
     public static PipeMessage Front(string? program, string? label, string? title = null) => new("front", Text: label, Program: program, Title: title);
 
-    /// <summary>The kid's conversation with Mum and Dad, oldest first, the newest 100 (service to tray; docs/SPEC.md §12.13).</summary>
+    /// <summary>The kid's conversation with Mum and Dad, oldest first, the newest page of 50 (the server's default: the generated client sends no limit; service to tray; docs/SPEC.md §12.13).</summary>
     public static PipeMessage MessagesOf(IReadOnlyList<PipeChatMessage> messages) => new("messages", Messages: messages);
 
     /// <summary>Mark these messages read (tray to service), answered with <c>reply</c>.</summary>
