@@ -496,6 +496,16 @@ try {
     Say "  $($e.TimeGenerated.ToString('HH:mm:ss')) $($e.EntryType): $msg"
   }
 } catch { Say "  EventLog query failed: $($_.Exception.Message)" }
+# Which source carries the service's own lines? The newest Application entries, with their source.
+try {
+  Say "EventLog Application, newest 25 entries (source in brackets):"
+  $all = Get-EventLog -LogName Application -Newest 25 -ErrorAction Stop
+  foreach ($e in $all) {
+    $msg = ""
+    if ($e.Message) { $msg = $e.Message; if ($msg.Length -gt 120) { $msg = $msg.Substring(0, 120) } }
+    Say "  $($e.TimeGenerated.ToString('HH:mm:ss')) [$($e.Source)] $msg"
+  }
+} catch { Say "  EventLog newest query failed: $($_.Exception.Message)" }
 
 $anyFail = -not ($c9Card -and $c9Fetch -and $c10 -and $c11 -and $c12Ok -and $c13)
 if ($anyFail) {
