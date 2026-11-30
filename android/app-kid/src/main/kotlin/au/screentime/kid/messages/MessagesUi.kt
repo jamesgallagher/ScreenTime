@@ -54,6 +54,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -105,8 +108,14 @@ fun ReplyCard(status: KidStatus, look: Look, onOpen: () -> Unit, modifier: Modif
     val scope = rememberCoroutineScope()
     val all by KidMessages.source.messages.collectAsState()
     val closed by ClosedCards.ids.collectAsState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val m = cardMessage(all, closed) ?: return
-    LaunchedEffect(m.id) { KidMessages.source.read(context, listOf(m.id)) }
+    // Read only while the kid can see it (docs/SPEC.md §12.13). Compose keeps composing a screen that is stopped,
+    // so a message that arrives while the app is in the background, or the screen is off, must wait until the
+    // screen is in front again; otherwise the parent sees "Seen" and the heads-up is taken down unread.
+    LaunchedEffect(m.id, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { KidMessages.source.read(context, listOf(m.id)) }
+    }
     var error by remember(m.id) { mutableStateOf<String?>(null) }
     var busy by remember(m.id) { mutableStateOf(false) }
     val colors = ScreenTimeTheme.colors
@@ -215,10 +224,14 @@ fun MessagesSheet(status: KidStatus, look: Look, onDone: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val all by KidMessages.source.messages.collectAsState()
-    LaunchedEffect(all.size) {
-        val unread = all.filter { it.fromParent && it.readAt == null }.map { it.id }
-        if (unread.isNotEmpty()) KidMessages.source.read(context, unread)
-        ClosedCards.close(*all.filter { it.fromParent }.map { it.id }.toTypedArray())
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // As for the card: everything on the sheet counts as read only while the sheet is on screen.
+    LaunchedEffect(all.size, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val unread = all.filter { it.fromParent && it.readAt == null }.map { it.id }
+            if (unread.isNotEmpty()) KidMessages.source.read(context, unread)
+            ClosedCards.close(*all.filter { it.fromParent }.map { it.id }.toTypedArray())
+        }
     }
     val colors = ScreenTimeTheme.colors
     val night = look == Look.NIGHT
