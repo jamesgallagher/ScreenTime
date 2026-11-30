@@ -152,16 +152,6 @@ Say "=== 1. install"
 $code = (Start-Process msiexec.exe -ArgumentList @("/i", "C:\in\ScreenTime.msi", "/qn", "/l*v", "C:\out\install.log") -Wait -PassThru).ExitCode
 Say "msiexec install exit $code"
 Say "files: $(Test-Path $exe) service, $(Test-Path $trayExe) tray"
-# The MSI creates no event-log source, so the .NET EventLog provider has nowhere to write the
-# service's Information lines (criterion 9's fetch proof). Register it here, as the Sandbox's admin.
-try {
-  if (-not [System.Diagnostics.EventLog]::SourceExists("ScreenTime")) {
-    New-EventLog -LogName Application -Source ScreenTime
-    Say "event source ScreenTime: registered"
-  } else {
-    Say "event source ScreenTime: already there"
-  }
-} catch { Say "event source ScreenTime: could not register ($($_.Exception.Message))" }
 
 Say "=== 2. gateway health and enrol"
 $gateway = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4DefaultGateway.NextHop
@@ -269,17 +259,19 @@ if ($cardEvidence.Count -gt 0) {
 
 $c9Fetch = $false
 try {
-  $events = Get-EventLog -LogName Application -Source ScreenTime -Newest 200 -ErrorAction Stop
+  # The service writes under the source "ScreenTime.Service" (its process name), not "ScreenTime"
+  # (only the Service Control Manager's started/stopped lines use that one).
+  $events = Get-EventLog -LogName Application -Newest 300 -ErrorAction Stop
   $hits = @($events | Where-Object { $_.Message -and $_.Message -like "*messages: fetched*" } | Select-Object -First 3)
   if ($hits.Count -gt 0) {
     $c9Fetch = $true
     foreach ($e in $hits) {
       $msg = $e.Message
       if ($msg.Length -gt 200) { $msg = $msg.Substring(0, 200) }
-      Say "  eventlog fetch: $($e.TimeGenerated.ToString('HH:mm:ss')) $msg"
+      Say "  eventlog fetch: $($e.TimeGenerated.ToString('HH:mm:ss')) [$($e.Source)] $msg"
     }
   } else {
-    Say "  eventlog: no 'messages: fetched' line in the newest 60 ScreenTime events"
+    Say "  eventlog: no 'messages: fetched' line in the newest 300 Application events"
   }
 } catch { Say "  EventLog query failed: $($_.Exception.Message)" }
 
@@ -488,8 +480,8 @@ try {
   }
 } catch { Say "reading tray.log failed: $($_.Exception.Message)" }
 try {
-  Say "EventLog Application source ScreenTime (last 30):"
-  $events = Get-EventLog -LogName Application -Source ScreenTime -Newest 30 -ErrorAction Stop
+  Say "EventLog Application source ScreenTime.Service (last 30):"
+  $events = Get-EventLog -LogName Application -Source "ScreenTime.Service" -Newest 30 -ErrorAction Stop
   foreach ($e in $events) {
     $msg = "(no message)"
     if ($e.Message) { $msg = $e.Message; if ($msg.Length -gt 200) { $msg = $msg.Substring(0, 200) } }
