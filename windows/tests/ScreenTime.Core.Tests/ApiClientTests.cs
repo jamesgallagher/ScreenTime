@@ -186,6 +186,37 @@ public class ApiClientTests
     }
 
     [Fact]
+    public async Task TheAnswerCallPutsTheQuestionInThePathAndTheAnswerIdInTheBody()
+    {
+        const string json = """
+            {"id":"answer-1","sender":"kid","byName":null,"deviceName":"Alex's PC","body":"Yes","question":false,"answerTo":"question-1","answer":null,"createdAt":"2026-11-30T09:46:00.000Z","seenByName":null,"readAt":null}
+            """;
+        var server = new FakeServer(HttpStatusCode.Created, json);
+
+        var message = await ClientFor(server).PostDeviceMessagesAnswerAsync("question-1", new MessageAnswer("answer-1", MessageAnswerAnswer.Yes), TestContext.Current.CancellationToken);
+
+        // The question's id is in the path; the new answer message's own id is in the body.
+        Assert.Equal("/v1/device/messages/question-1/answer", server.Request!.RequestUri!.AbsolutePath);
+        using var sent = JsonDocument.Parse(server.Body!);
+        Assert.Equal("answer-1", sent.RootElement.GetProperty("id").GetString());
+        Assert.Equal("yes", sent.RootElement.GetProperty("answer").GetString());
+        Assert.Equal("question-1", message.AnswerTo);
+    }
+
+    [Fact]
+    public async Task TheReadCallPostsTheIds()
+    {
+        var server = new FakeServer(HttpStatusCode.NoContent, null);
+
+        await ClientFor(server).PostDeviceMessagesReadAsync(new MessagesRead(["m1", "m2"]), TestContext.Current.CancellationToken);
+
+        Assert.Equal("/v1/device/messages/read", server.Request!.RequestUri!.AbsolutePath);
+        using var sent = JsonDocument.Parse(server.Body!);
+        Assert.Equal("m1", sent.RootElement.GetProperty("ids")[0].GetString());
+        Assert.Equal("m2", sent.RootElement.GetProperty("ids")[1].GetString());
+    }
+
+    [Fact]
     public void EnumsUseTheApiText()
     {
         Assert.Equal("\"tamper.tray_killed\"", JsonSerializer.Serialize(DeviceEventKind.TamperTrayKilled, ApiJsonContext.Default.DeviceEventKind));

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using ScreenTime.Core.Api;
 using ScreenTime.Core.Games;
+using ScreenTime.Core.Messages;
 using ScreenTime.Core.Programs;
 using ScreenTime.Core.Service;
 using ScreenTime.Core.Sites;
@@ -93,6 +94,10 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
 
     /// <summary>What the server was last told this PC has, per account, so it is only told again when that changes.</summary>
     private readonly Dictionary<string, string> _gamesSent = new();
+
+    /// <summary>The kid's conversation (docs/SPEC.md §12.13): the unread count last fetched and sent to that SID's trays, so a sync
+    /// only fetches again when the snapshot's count differs from it.</summary>
+    private readonly ConcurrentDictionary<string, int> _unreadMessages = new();
 
     private sealed class KidSession(uint sessionId, string sid, TrayHost tray, CancellationTokenSource cts, ProgramClock programs, TitleClock titles)
     {
@@ -763,6 +768,8 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
                     if (View(s.Sid, _clock.NowMs()) is { } view) await SendView(s, view);
                     await SendGames(s);
                     await PublishUpdate(force: true);
+                    // The tray is connected by now: its first conversation (CARD-078, docs/SPEC.md §12.13).
+                    _ = Task.Run(() => FetchMessages(s.Sid));
                     // A tray killed three times was dead when it was caught: it hears it now.
                     if (s.CaughtPending)
                     {
@@ -826,6 +833,12 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
                     await s.Tray.SendAsync(PipeMessage.Done(m.Id, true));
                     _syncRequests.Writer.TryWrite(s.Sid);
                     break;
+                case "read" when m.Id is not null && m.Ids is { Count: > 0 } && Api(s.Sid) is { } readApi:
+                    _ = Task.Run(() => ReadForTray(s, readApi, m));
+                    break;
+                case "answer-question" when m.Id is not null && m.QuestionId is not null && Api(s.Sid) is { } answerApi:
+                    _ = Task.Run(() => AnswerForTray(s, answerApi, m));
+                    break;
                 case "locked":
                     s.Keeper.OnLockConfirmed();
                     logger.LogInformation("tray {Session}: locked", sessionId);
@@ -868,8 +881,44 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
         }
         logger.LogInformation("{Kid}: {Type} sent, {Result}", KidName(s.Sid), m.Type, result);
         await s.Tray.SendAsync(PipeMessage.Reply(m.Id!, result));
+        // The kid's own message needs its server id and its neighbours: fetch the conversation now.
+        if (result != SendResult.Offline && m.Type == "message") await FetchMessages(s.Sid);
         // The new pendingRequest ("Waiting for Dad…") comes with the next sync.
         if (result != SendResult.Offline) _syncRequests.Writer.TryWrite(s.Sid);
+    }
+
+    /// <summary>Marks the tray's messages read on the server, replies, and fetches the conversation (CARD-078, docs/SPEC.md §12.13).</summary>
+    private async Task ReadForTray(KidSession s, ApiClient api, PipeMessage m)
+    {
+        SendResult result;
+        try { await api.PostDeviceMessagesReadAsync(new MessagesRead(m.Ids!), _stopping); result = SendResult.Sent; }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { return; }
+        catch (Exception e) { result = SendResults.Of(e); }
+        logger.LogInformation("{Kid}: messages read sent, {Result}", KidName(s.Sid), result);
+        await s.Tray.SendAsync(PipeMessage.Reply(m.Id!, result));
+        if (result != SendResult.Offline) await FetchMessages(s.Sid);
+    }
+
+    /// <summary>Sends the kid's Yes or No to a parent's question, replies, and fetches the conversation (CARD-078, docs/SPEC.md §12.13).</summary>
+    private async Task AnswerForTray(KidSession s, ApiClient api, PipeMessage m)
+    {
+        SendResult result;
+        try
+        {
+            var answer = new MessageAnswer(m.Id!, m.Yes == true ? MessageAnswerAnswer.Yes : MessageAnswerAnswer.No);
+            await api.PostDeviceMessagesAnswerAsync(m.QuestionId!, answer, _stopping);
+            result = SendResult.Sent;
+        }
+        catch (ApiException e) when (e.Status == 409)
+        {
+            // Already answered on another device: what the kid wanted is already true, and the fetch brings the stored answer.
+            result = SendResult.Sent;
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { return; }
+        catch (Exception e) { result = SendResults.Of(e); }
+        logger.LogInformation("{Kid}: answer-question sent, {Result}", KidName(s.Sid), result);
+        await s.Tray.SendAsync(PipeMessage.Reply(m.Id!, result));
+        if (result != SendResult.Offline) await FetchMessages(s.Sid);
     }
 
     private void StartLiveChannels()
@@ -891,6 +940,7 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
         if (Live.AnswerGrantId(frame) is { } grantId) _skipGrants.Enqueue((sid, grantId));
         if (Live.Answer(frame) is { } answer) _ = Task.Run(() => SendAnswer(sid, answer));
         if (Live.ParentModeAnswer(frame) is { Active: false, RequestId: { } requestId } no) _ = Task.Run(() => SendParentNo(sid, requestId, no.ByName));
+        if (Live.MessagesChanged(frame)) _ = Task.Run(() => FetchMessages(sid));
     }
 
     /// <summary>"I'm the parent": asks every parent through the server and replies with how it went.</summary>
@@ -1093,6 +1143,8 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
                 foreach (var text in toasts) await SendToast(s, text);
                 await SendGames(s);
             }
+            // The snapshot's unread count changed, so the conversation may have moved.
+            if (!_unreadMessages.TryGetValue(sid, out var lastUnread) || lastUnread != c.State.UnreadMessages) _ = Task.Run(() => FetchMessages(sid));
         }
     }
 
@@ -1235,6 +1287,28 @@ public sealed class Worker(SessionEvents events, ServiceOptions options, ILogger
     {
         var games = _store.LoadState(s.Sid)?.State.Games ?? [];
         await s.Tray.SendAsync(PipeMessage.GamesOf(games.Select(g => new GameShortcut(g.Id, g.Label, g.ExePath)).ToList()));
+    }
+
+    /// <summary>
+    /// Fetches the kid's conversation from the server and sends it to every tray of that SID (CARD-078, docs/SPEC.md §12.13).
+    /// Never throws, and never takes the service lock: it runs on <c>Task.Run</c> beside the loops.
+    /// </summary>
+    private async Task FetchMessages(string sid)
+    {
+        if (Api(sid) is not { } api) return;
+        try
+        {
+            var page = await api.GetDeviceMessagesAsync(_stopping);
+            var messages = DeviceMessages.ToTray(page);
+            _unreadMessages[sid] = TrayMessageText.UnreadCount(messages);
+            logger.LogInformation("{Kid}: messages: fetched {Count}, {Unread} unread", KidName(sid), messages.Count, _unreadMessages[sid]);
+            foreach (var s in _sessions.Values.Where(s => s.Sid == sid).ToList()) await s.Tray.SendAsync(PipeMessage.MessagesOf(messages));
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { }
+        catch (Exception e)
+        {
+            logger.LogWarning("{Kid}: could not fetch messages ({Message})", KidName(sid), e.Message);
+        }
     }
 
     /// <summary>
