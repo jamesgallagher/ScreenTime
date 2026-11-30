@@ -4,14 +4,17 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import au.screentime.kid.MainActivity
+import au.screentime.kid.OPEN_MESSAGES
 import au.screentime.kid.R
 import au.screentime.kid.ask.answerText
 import au.screentime.kid.live.Answer
+import au.screentime.kid.messages.KidChatMessage
 import au.screentime.kid.sos.SosView
 import au.screentime.kid.status.KidStatus
 import au.screentime.kid.status.Warning
@@ -164,6 +167,88 @@ class Notifier(private val context: Context) {
     fun cancelWarning() {
         manager.cancel(WARNING_ID)
     }
+
+    /**
+     * A parent's message as a heads-up: "Mum", "Night love…" (docs/SPEC.md §12.13). **Reply** in line, or **Yes** and
+     * **No** for a question; a tap opens Messages. It stays until the message is read, on this device or another, or
+     * answered.
+     */
+    fun showParentMessage(m: KidChatMessage) {
+        val tag = "msg:${m.id}"
+        val requestCode = tag.hashCode()
+        val byName = m.byName ?: "Mum or Dad"
+        val openMessages = PendingIntent.getActivity(
+            context,
+            requestCode,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(OPEN_MESSAGES, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        fun action(action: String) = Intent(context, MessageActionReceiver::class.java)
+            .setAction(action)
+            .putExtra(EXTRA_TAG, tag)
+            .putExtra(EXTRA_MESSAGE_ID, m.id)
+        val builder = Notification.Builder(context, ANSWER_CHANNEL)
+            .setSmallIcon(R.drawable.ic_status)
+            .setContentTitle(byName)
+            .setContentText(m.body)
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setContentIntent(openMessages)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+        if (m.question) {
+            builder.addAction(
+                Notification.Action.Builder(
+                    null,
+                    "Yes",
+                    PendingIntent.getBroadcast(
+                        context,
+                        requestCode + 1,
+                        action(MessageActionReceiver.ACTION_YES),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    ),
+                ).build(),
+            )
+            builder.addAction(
+                Notification.Action.Builder(
+                    null,
+                    "No",
+                    PendingIntent.getBroadcast(
+                        context,
+                        requestCode + 2,
+                        action(MessageActionReceiver.ACTION_NO),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    ),
+                ).build(),
+            )
+        } else {
+            val remote = RemoteInput.Builder(MessageActionReceiver.KEY_REPLY)
+                .setLabel("Reply to $byName")
+                .build()
+            // Mutable, so Android can put the typed words in; the receiver is the app's own and not exported.
+            val reply = PendingIntent.getBroadcast(
+                context,
+                requestCode + 1,
+                action(MessageActionReceiver.ACTION_REPLY),
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addAction(
+                Notification.Action.Builder(null, "Reply", reply)
+                    .addRemoteInput(remote)
+                    .build(),
+            )
+        }
+        manager.notify(tag, requestCode, builder.build())
+    }
+
+    /** Takes down the message's notification: read here, on another device, or answered. */
+    fun cancelMessage(tag: String) {
+        manager.cancel(tag, tag.hashCode())
+    }
+
+    /** Every notification on screen, by tag; null for the app's own, which are not a message. */
+    fun messageTags(): List<String?> = manager.activeNotifications.map { it.tag }
 
     /**
      * "An update to Screen Time is ready" with **Update now** (docs/SPEC.md §12.1). Nobody has to tap it: it installs

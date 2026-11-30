@@ -102,6 +102,11 @@
             android:name=".update.UpdateResultReceiver"
             android:exported="false" />
 
+        <!-- Reply, Yes and No in a parent message's notification (docs/SPEC.md §12.13). Only its own notification sends these. -->
+        <receiver
+            android:name=".service.MessageActionReceiver"
+            android:exported="false" />
+
         <service
             android:name=".service.KidService"
             android:exported="false"
