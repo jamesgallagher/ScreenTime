@@ -175,7 +175,6 @@ public sealed partial class FlyoutWindow : Window
         var canSend = _model.Sender is not null;
         AskButton.IsEnabled = canSend && waiting is null;
         MessageButton.IsEnabled = canSend;
-        _model.ExampleMessages();
         MessageButton.Content = TrayMessageText.ButtonText(TrayMessageText.UnreadCount(_model.Messages));
         ParentButton.IsEnabled = canSend;
         // Parent mode: End now in place of the kid's buttons (§12.3, as on Android).

@@ -65,6 +65,25 @@ public static class Live
     }
 
     /// <summary>
+    /// Whether a frame is a <c>messages_changed</c> envelope: invalid JSON or anything that is not an object with a
+    /// string <c>type</c> gives false. The <c>data.messageId</c> is not required (it may be null or missing).
+    /// </summary>
+    public static bool MessagesChanged(string frame)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(frame);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return false;
+            return root.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "messages_changed";
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// The parent's answer in a <c>request_resolved</c> frame; null when the frame is not one (invalid JSON, another
     /// type, or a missing <c>data</c> field).
     /// </summary>
