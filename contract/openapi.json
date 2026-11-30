@@ -8232,7 +8232,7 @@
           "messages"
         ],
         "summary": "A parent's message to a kid",
-        "description": "A reply or a Yes / No question. Sending the same `id` again returns the stored message with 200. Also marks every unseen kid message of that kid seen (docs/SPEC.md §12.13).",
+        "description": "A reply or a Yes / No question. Sending the same `id` again returns the stored message with 200. Also marks every unseen kid message of that kid seen, with no `kid_message.seen` events: the reply is the history (docs/SPEC.md §12.13).",
         "security": [
           {
             "bearerAuth": []

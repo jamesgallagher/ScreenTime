@@ -7,11 +7,13 @@ import {
   dayHeading,
   lastLine,
   type Message,
+  mergeNewest,
   metaLine,
   openingTab,
   parseInboxSearch,
   sortConversations,
   unseenKids,
+  withOlder,
 } from '../src/lib/messages';
 
 const SYDNEY = 'Australia/Sydney';
@@ -173,6 +175,7 @@ describe('conversationItems', () => {
           message({ id: 'm1', createdAt: '2026-11-29T09:00:00Z', body: 'Can I have more time?' }),
         ],
         notes: [{ id: 'g1', at: '2026-11-30T04:31:00Z', text: 'Mum added 15m of Phone' }],
+        olderBefore: null,
       },
       NOW,
       SYDNEY,
@@ -187,6 +190,36 @@ describe('conversationItems', () => {
   });
 
   it('is empty for an empty conversation', () => {
-    expect(conversationItems({ messages: [], notes: [] }, NOW, SYDNEY)).toEqual([]);
+    expect(conversationItems({ messages: [], notes: [], olderBefore: null }, NOW, SYDNEY)).toEqual([]);
+  });
+});
+
+describe('Show older', () => {
+  const at = (id: string, createdAt: string) => message({ id, createdAt });
+  const o1 = at('o1', '2026-11-29T01:00:00Z');
+  const o2 = at('o2', '2026-11-29T02:00:00Z');
+  const a = at('a', '2026-11-30T04:00:00Z');
+  const b = at('b', '2026-11-30T04:10:00Z');
+  const c = at('c', '2026-11-30T04:20:00Z');
+
+  it('a refresh keeps the older messages Show older loaded, and their cursor', () => {
+    const shown = { messages: [o1, o2, a, b], notes: [], olderBefore: 'o1' };
+    // The newest page slid on by one: c came in, a dropped off its bottom.
+    const newest = { messages: [b, c], notes: [], olderBefore: 'b' };
+    const merged = mergeNewest(shown, newest);
+    expect(merged.messages.map((m) => m.id)).toEqual(['o1', 'o2', 'a', 'b', 'c']);
+    expect(merged.olderBefore).toBe('o1');
+  });
+
+  it('with nothing older shown, a refresh is just the newest page', () => {
+    const newest = { messages: [b], notes: [], olderBefore: 'b' };
+    expect(mergeNewest(null, newest)).toBe(newest);
+    expect(mergeNewest({ messages: [b], notes: [], olderBefore: 'b' }, newest)).toBe(newest);
+  });
+
+  it('puts the page above, without repeats, and takes its cursor', () => {
+    const view = withOlder({ messages: [b], notes: [], olderBefore: 'b' }, { messages: [o1, b], notes: [], olderBefore: null });
+    expect(view.messages.map((m) => m.id)).toEqual(['o1', 'b']);
+    expect(view.olderBefore).toBeNull();
   });
 });

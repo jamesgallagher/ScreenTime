@@ -53,6 +53,7 @@ import au.screentime.kid.live.parentModeNewsOf
 import au.screentime.kid.messages.KidChatMessage
 import au.screentime.kid.messages.ServerKidMessages
 import au.screentime.kid.live.messagesChangedOf
+import au.screentime.kid.messages.missedParentMessages
 import au.screentime.kid.messages.newParentMessages
 import au.screentime.kid.messages.notificationsToCancel
 import au.screentime.kid.messages.shouldBuzz
@@ -741,8 +742,11 @@ class KidService : Service() {
             firstMessagesFetch = false
             lastMessages = after
             val fresh = newParentMessages(before, after, first).filter { it.readAt == null }
-            Log.i(TAG, "messages: ${after.size} fetched, ${fresh.size} new, first=$first blocked=$blocked")
-            if (!blocked) fresh.forEach(notifier::showParentMessage)
+            // The first fetch after a start still shows what came while the phone was off or the app was stopped:
+            // a notification only, never a buzz (docs/SPEC.md §12.13).
+            val missed = if (first) missedParentMessages(after, Instant.now(), notifier.messageTags()) else emptyList()
+            Log.i(TAG, "messages: ${after.size} fetched, ${fresh.size} new, ${missed.size} missed, first=$first blocked=$blocked")
+            if (!blocked) (missed + fresh).forEach(notifier::showParentMessage)
             if (shouldBuzz(StatusHub.status.value?.deviceWord ?: "phone", blocked, screenOn(), fresh)) buzz()
             notificationsToCancel(notifier.messageTags(), after).forEach(notifier::cancelMessage)
         }

@@ -96,4 +96,33 @@ public class TrayMessagesTests
         Assert.Equal(3, TrayMessageText.ParentColorIndex("Dad", parents));
         Assert.Equal(2, TrayMessageText.ParentColorIndex(null, parents));
     }
+
+    [Fact]
+    public void TheFirstConversationAfterAStartToastsNothing()
+    {
+        TrayMessage[] after = [Parent("p1", "2026-11-30T09:46:00Z")];
+        Assert.Empty(TrayMessageText.ToToast([], after, first: true));
+    }
+
+    [Fact]
+    public void TheFirstMessageIntoAnEmptyConversationIsToasted()
+    {
+        // The bug the cross review found: an empty conversation before meant "first", so it never toasted.
+        TrayMessage[] after = [Parent("p1", "2026-11-30T09:46:00Z", "Dinner in 10")];
+        Assert.Equal(["p1"], TrayMessageText.ToToast([], after, first: false).Select(m => m.Id));
+    }
+
+    [Fact]
+    public void OnlyNewUnreadParentMessagesAreToasted()
+    {
+        TrayMessage[] before = [Parent("p1", "2026-11-30T09:40:00Z")];
+        TrayMessage[] after =
+        [
+            Parent("p1", "2026-11-30T09:40:00Z"),
+            Kid("k1", "2026-11-30T09:41:00Z"),
+            Parent("p2", "2026-11-30T09:42:00Z", readAt: "2026-11-30T09:42:30Z"),
+            Parent("p3", "2026-11-30T09:43:00Z", "Bed in 5", by: "Dad"),
+        ];
+        Assert.Equal(["p3"], TrayMessageText.ToToast(before, after, first: false).Select(m => m.Id));
+    }
 }

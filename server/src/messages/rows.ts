@@ -103,7 +103,9 @@ export async function selectDeviceMessages(
  * Marks every unseen kid message of the kid seen, first wins (docs/SPEC.md §12.13): one UPDATE whose
  * WHERE only takes rows still unseen, so two parents doing it at the same moment still write each row
  * once (CARD-062's approach). Writes one history-only `kid_message.seen` event `{ messageId, byName }`
- * per row it marked — never pushed. Returns how many rows it marked.
+ * per row it marked — never pushed — unless `history` is false: a reply already says the parent saw
+ * them, and its own `parent_message` line is the history (docs/SPEC.md §12.13). Returns how many rows
+ * it marked.
  */
 export async function markKidMessagesSeen(
   tx: FamilyTx,
@@ -111,13 +113,14 @@ export async function markKidMessagesSeen(
   kidId: string,
   parentId: string,
   byName: string | null,
+  history = true,
 ): Promise<number> {
   const marked = await tx
     .update(kidMessages)
     .set({ seenAt: sql`now()`, seenBy: parentId })
     .where(and(eq(kidMessages.kidId, kidId), eq(kidMessages.sender, 'kid'), isNull(kidMessages.seenAt)))
     .returning({ id: kidMessages.id, deviceId: kidMessages.deviceId });
-  if (marked.length > 0) {
+  if (history && marked.length > 0) {
     await tx.insert(events).values(
       marked.map((row) => ({
         familyId,

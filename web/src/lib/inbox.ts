@@ -90,8 +90,12 @@ export function eventView(event: EventItem, timeZone: string, shared = false): E
             tone: 'time',
           };
     }
-    case 'kid_message':
+    case 'kid_message': {
+      // A Yes / No answer names its question (docs/SPEC.md §12.13): "Alex said Yes", to “Did you feed the dog?”.
+      const question = p.answerTo && typeof p.answerTo === 'object' ? str(p.answerTo as Record<string, unknown>, 'body') : null;
+      if (question !== null) return { text: `${kid} said ${str(p, 'body') ?? ''}`, detail: `to ${quoted(question)}`, tone: 'message' };
       return { text: `Message from ${kid}`, detail: quoted(str(p, 'body') ?? ''), tone: 'message' };
+    }
     case 'parent_message':
       // docs/SPEC.md §12.13: another parent wrote to a kid.
       return {

@@ -40,6 +40,7 @@ class InboxTest {
                     is String -> JsonPrimitive(value)
                     is Number -> JsonPrimitive(value)
                     is Boolean -> JsonPrimitive(value)
+                    is Map<*, *> -> JsonObject(value.entries.associate { (k, v) -> k.toString() to JsonPrimitive(v.toString()) })
                     else -> kotlinx.serialization.json.JsonNull
                 }
             },
@@ -87,6 +88,11 @@ class InboxTest {
             EventView("Message from Alex", "“Can I stay up?”", EventTone.MESSAGE),
             view("kid_message", "body" to "Can I stay up?"),
         )
+        assertEquals(
+            EventView("Alex said Yes", "to “Did you feed the dog?”", EventTone.MESSAGE),
+            view("kid_message", "body" to "Yes", "answerTo" to mapOf("messageId" to "q1", "body" to "Did you feed the dog?")),
+        )
+        assertEquals("Message from Alex", view("kid_message", "body" to "Hi", "answerTo" to null).text)
     }
 
     @Test

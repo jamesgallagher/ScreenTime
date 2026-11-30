@@ -24,6 +24,8 @@ data class MessagesState(
     val view: ConversationView? = null,
     val presets: List<String> = DEFAULT_REPLY_PRESETS,
     val sending: Boolean = false,
+    /** Show older is fetching the page before the oldest message. */
+    val loadingOlder: Boolean = false,
     val error: String? = null,
     /** A send that did not work, under the field. */
     val sendError: String? = null,
@@ -50,6 +52,13 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
     private var attemptId = UUID.randomUUID().toString()
     private var attemptBody: String? = null
 
+    /**
+     * The kid whose conversation is on screen right now (the Inbox tab showing it, the app resumed), or null. Only then
+     * does a refresh mark the kid's messages seen: a conversation left open behind another tab, or with the app in the
+     * background, must not say "Seen" for messages nobody looked at (docs/SPEC.md §12.13).
+     */
+    private var showing: String? = null
+
     /** The signed-in parent's name, for "You" under your own messages. */
     var me: String = "You"
 
@@ -71,7 +80,7 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Open [kidId]'s conversation: every message in it is now seen, for the whole family. */
+    /** Open [kidId]'s conversation. Its messages are seen once it is on screen ([shown]). */
     fun open(kidId: String) {
         state = state.copy(open = kidId, view = if (state.open == kidId) state.view else null, sendError = null)
         viewModelScope.launch {
@@ -84,11 +93,47 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(open = null, view = null, sendError = null)
     }
 
+    /** [kidId]'s conversation came on screen: every message in it is now seen, for the whole family. */
+    fun shown(kidId: String) {
+        showing = kidId
+        viewModelScope.launch {
+            loadOpen(kidId)
+            runCatching { Messages.source.conversations() }.onSuccess { state = state.copy(conversations = it) }
+        }
+    }
+
+    /** [kidId]'s conversation left the screen (another tab, the app in the background). */
+    fun hidden(kidId: String) {
+        if (showing == kidId) showing = null
+    }
+
+    /** Show older: the page before the oldest message shown, kept above it. */
+    fun loadOlder() {
+        val kidId = state.open ?: return
+        val before = state.view?.olderBefore ?: return
+        if (state.loadingOlder) return
+        state = state.copy(loadingOlder = true)
+        viewModelScope.launch {
+            try {
+                val older = Messages.source.older(kidId, before)
+                val view = state.view
+                if (state.open == kidId && view != null) state = state.copy(view = withOlder(view, older))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SignedOutException) {
+                // Back to sign-in.
+            } catch (e: Exception) {
+                state = state.copy(error = loadError(e))
+            }
+            state = state.copy(loadingOlder = false)
+        }
+    }
+
     private suspend fun loadOpen(kidId: String) {
         try {
-            if (Messages.source.markSeen(kidId) > 0) InboxNews.bump()
+            if (showing == kidId && Messages.source.markSeen(kidId) > 0) InboxNews.bump()
             val view = Messages.source.conversation(kidId)
-            if (state.open == kidId) state = state.copy(view = view, error = null)
+            if (state.open == kidId) state = state.copy(view = mergeNewest(state.view, view), error = null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: SignedOutException) {
