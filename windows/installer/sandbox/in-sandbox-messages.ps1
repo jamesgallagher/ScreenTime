@@ -78,32 +78,46 @@ function Press([string]$id) {
   if (-not $e) { Say "  Press($id): not found"; return $false }
   try { $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true } catch { Say "  Press($id): invoke failed: $($_.Exception.Message)"; return $false }
 }
-# InvokePattern on the element whose Name is $name, inside MessageCard (the card's Yes/No/Send buttons have Name, not AutomationId).
+# InvokePattern on the visible element whose Name is $name, anywhere in the flyout (the card's
+# Yes/No/Send buttons have Name, not AutomationId, and MessageCard is a Border, which has no
+# automation peer of its own, so its children are found from the window).
 function PressName([string]$name) {
   $w = Flyout
   if (-not $w) { Say "  PressName($name): no flyout"; return $false }
-  $card = El $w "MessageCard"
-  if (-not $card) { Say "  PressName($name): no MessageCard"; return $false }
   $b = $null
-  try { $b = $card.FindFirst("Descendants", (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $name))) } catch { }
-  if (-not $b) { Say "  PressName($name): not found"; return $false }
+  try {
+    foreach ($e in $w.FindAll("Descendants", (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $name)))) {
+      try { if (-not $e.Current.IsOffscreen) { $b = $e; break } } catch { }
+    }
+  } catch { }
+  if (-not $b) { Say "  PressName($name): not found (visible)"; return $false }
   try { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "  PressName($name): invoked"; return $true } catch { Say "  PressName($name): invoke failed: $($_.Exception.Message)"; return $false }
 }
-# Every visible TextBlock Name inside MessageCard, so the results show the card's words.
+# Every visible TextBlock Name in the flyout, so the results show the card's or the panel's words.
 $textCondition = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
-function CardTexts($window) {
+function VisibleTexts($window) {
   $out = @()
   if (-not $window) { return $out }
-  $card = El $window "MessageCard"
-  if (-not $card) { return $out }
   try {
-    foreach ($e in $card.FindAll("Descendants", $textCondition)) {
+    foreach ($e in $window.FindAll("Descendants", $textCondition)) {
       try {
         if (-not $e.Current.IsOffscreen -and $e.Current.Name) { $out += $e.Current.Name }
       } catch { }
     }
   } catch { }
   $out
+}
+function CardTexts($window) { return (VisibleTexts $window) }
+# The card is a Border with no automation peer: the card is on screen when its CardBody TextBlock is.
+function CardShown($window) {
+  $body = El $window "CardBody"
+  if (-not $body) { return $false }
+  try { return (-not $body.Current.IsOffscreen) } catch { return $false }
+}
+function CardBodyText($window) {
+  $body = El $window "CardBody"
+  if (-not $body) { return "(no CardBody)" }
+  try { return $body.Current.Name } catch { return "(CardBody unreadable)" }
 }
 # Letters only, typed with keybd_event (a fallback for a reply box without ValuePattern).
 function Type-Text([string]$text) {
@@ -122,21 +136,14 @@ function Send-Sign {
   $w = Flyout
   if (-not $w) { return $false }
   try {
-    $card = El $w "MessageCard"
-    if (-not $card) { return $true }
-    if ($card.Current.IsOffscreen) { return $true }
+    if (-not (CardShown $w)) { return $true }
     $replyEl = El $w "CardReplyBox"
     if ($replyEl) {
       $t = ""
       try { $t = $replyEl.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { $t = $replyEl.Current.Name }
       if ($t -eq "") { return $true }
     }
-    $list = El $w "ConversationList"
-    if ($list) {
-      foreach ($e in ($list.FindAll("Descendants", $textCondition))) {
-        try { if ($e.Current.Name -eq "Coming") { return $true } } catch { }
-      }
-    }
+    if ((VisibleTexts $w) -contains "Coming") { return $true }
   } catch { }
   $false
 }
@@ -145,6 +152,16 @@ Say "=== 1. install"
 $code = (Start-Process msiexec.exe -ArgumentList @("/i", "C:\in\ScreenTime.msi", "/qn", "/l*v", "C:\out\install.log") -Wait -PassThru).ExitCode
 Say "msiexec install exit $code"
 Say "files: $(Test-Path $exe) service, $(Test-Path $trayExe) tray"
+# The MSI creates no event-log source, so the .NET EventLog provider has nowhere to write the
+# service's Information lines (criterion 9's fetch proof). Register it here, as the Sandbox's admin.
+try {
+  if (-not [System.Diagnostics.EventLog]::SourceExists("ScreenTime")) {
+    New-EventLog -LogName Application -Source ScreenTime
+    Say "event source ScreenTime: registered"
+  } else {
+    Say "event source ScreenTime: already there"
+  }
+} catch { Say "event source ScreenTime: could not register ($($_.Exception.Message))" }
 
 Say "=== 2. gateway health and enrol"
 $gateway = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4DefaultGateway.NextHop
@@ -217,11 +234,9 @@ for ($i = 0; $i -lt 300; $i++) {
   try {
     $w = Flyout
     if ($w) {
-      $card = El $w "MessageCard"
-      if ($card -and -not $card.Current.IsOffscreen) {
+      if (CardShown $w) {
         $cardVisible = $true
-        $bodyEl = El $w "CardBody"
-        if ($bodyEl) { $body = $bodyEl.Current.Name } else { $body = "(no CardBody)" }
+        $body = CardBodyText $w
         $texts = CardTexts $w
       } else {
         $body = "(card hidden)"
@@ -344,11 +359,9 @@ for ($i = 0; $i -lt 150; $i++) {
   try {
     $w = Flyout
     if ($w) {
-      $card = El $w "MessageCard"
-      if ($card -and -not $card.Current.IsOffscreen) {
+      if (CardShown $w) {
         $cardVisible = $true
-        $bodyEl = El $w "CardBody"
-        if ($bodyEl) { $body = $bodyEl.Current.Name }
+        $body = CardBodyText $w
         $texts = CardTexts $w
       }
     }
@@ -395,18 +408,17 @@ $w = EnsureFlyout
 $pressedMessages = $false
 if ($w) { $pressedMessages = Press "MessagesButton" } else { Say "  no flyout for the Messages panel" }
 Say "  MessagesButton invoke: $pressedMessages"
-Start-Sleep 1
+Start-Sleep -Milliseconds 500
 $bubbles = @()
-$w2 = Flyout
-if ($w2) {
-  $list = El $w2 "ConversationList"
-  if ($list) {
-    foreach ($e in ($list.FindAll("Descendants", $textCondition))) {
-      try { if ($e.Current.Name) { $bubbles += $e.Current.Name } } catch { }
-    }
-  } else { Say "  ConversationList not found" }
+# ConversationList is a StackPanel, which has no automation peer of its own: the bubbles are the
+# flyout's visible TextBlocks once the Messages panel is up. Poll a moment for the panel to switch.
+for ($i = 0; $i -lt 20; $i++) {
+  $w2 = Flyout
+  if ($w2) { $bubbles = VisibleTexts $w2 } else { Say "  no flyout when reading the conversation" }
+  if ($bubbles -contains "Coming") { break }
+  Start-Sleep -Milliseconds 250
 }
-Say "  ConversationList TextBlocks: $($bubbles.Count)"
+Say "  visible TextBlocks in the Messages panel: $($bubbles.Count)"
 foreach ($b in $bubbles) { Say "  conversation: $b" }
 $wanted = @("Ten more minutes then come and set the table please", "Coming", "Did you put the bins out?", "Yes")
 $allFour = $true
