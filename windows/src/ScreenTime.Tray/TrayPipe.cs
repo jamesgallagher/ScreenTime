@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
+using ScreenTime.Core.Messages;
 using ScreenTime.Core.Service;
 using ScreenTime.Core.Tray;
 
@@ -65,6 +66,13 @@ internal sealed partial class TrayPipe(string pipeName, bool dryLock, TrayModel 
                             break;
                         case "toast":
                             model.Toast(message.Text ?? "");
+                            break;
+                        case "messages":
+                            if (message.Messages is { } messages)
+                            {
+                                log($"messages: {messages.Count}");
+                                model.SetMessages(DeviceMessages.FromPipe(messages));
+                            }
                             break;
                         case "view":
                             if (message.View is { } view)
@@ -138,6 +146,12 @@ internal sealed partial class TrayPipe(string pipeName, bool dryLock, TrayModel 
 
     /// <summary>A message to the parents through the service; Offline when the pipe is down or no reply comes.</summary>
     public Task<SendResult> MessageAsync(string? presetId, string text) => RequestAsync(PipeMessage.Message(Guid.NewGuid().ToString(), presetId, text));
+
+    /// <summary>These parent messages were on screen (docs/SPEC.md §12.13): the service posts them, then sends the conversation again.</summary>
+    public Task ReadMessagesAsync(IReadOnlyList<string> ids) => RequestAsync(PipeMessage.Read(Guid.NewGuid().ToString(), ids));
+
+    /// <summary>Yes or No under a parent's question (docs/SPEC.md §12.13); Sent when the server took it or already had it.</summary>
+    public Task<SendResult> AnswerAsync(string questionId, bool yes) => RequestAsync(PipeMessage.AnswerQuestion(Guid.NewGuid().ToString(), questionId, yes));
 
     /// <summary>"I'm the parent" through the service; Offline when the pipe is down or no reply comes.</summary>
     public Task<SendResult> RequestParentModeAsync() => RequestAsync(PipeMessage.ParentAsk(Guid.NewGuid().ToString()));

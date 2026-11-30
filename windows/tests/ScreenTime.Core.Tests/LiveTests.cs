@@ -42,4 +42,14 @@ public class LiveTests
 
     [Fact]
     public void ThePingIsTheSpecsPing() => Assert.Equal("""{"type":"ping"}""", Live.Ping);
+
+    [Theory]
+    [InlineData("""{"v":1,"type":"messages_changed","at":"2026-11-30T09:46:00Z","data":{"messageId":"0b3c1f2e"}}""", true)]
+    [InlineData("""{"v":1,"type":"messages_changed","at":"2026-11-30T09:46:00Z","data":{"messageId":null}}""", true)]
+    [InlineData("""{"v":1,"type":"state_changed","at":"2026-11-30T09:46:00Z","data":{}}""", false)]
+    [InlineData("""{"v":1,"type":"pong","at":"2026-11-30T09:46:00Z","data":{}}""", false)]
+    [InlineData("not json", false)]
+    [InlineData("", false)]
+    public void OnlyMessagesChangedFramesAreMessagesChanged(string frame, bool expected) =>
+        Assert.Equal(expected, Live.MessagesChanged(frame));
 }
