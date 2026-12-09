@@ -61,7 +61,8 @@ android {
         }
         release {
             if (signing != null) signingConfig = signingConfigs.getByName("release")
-            buildConfigField("String", "SERVER", "\"https://screentime.example.com\"")
+            // Set screentimeServer in ~/.gradle/gradle.properties (kept out of git) for real release builds.
+            buildConfigField("String", "SERVER", "\"${findProperty("screentimeServer") ?: "https://screentime.example.com"}\"")
         }
     }
 

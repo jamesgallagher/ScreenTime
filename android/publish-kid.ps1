@@ -6,7 +6,7 @@
 # -Apk, -VersionCode and -VersionName publish a file that is already built (runs on the emulator use a debug build).
 param(
     [string]$To,
-    [string]$Ssh = 'root@192.0.2.10',
+    [string]$Ssh = $(if ($env:SCREENTIME_SSH) { $env:SCREENTIME_SSH } else { 'root@192.0.2.10' }),
     [string]$SshDir = '/mnt/user/appdata/screentime/releases',
     [string]$DeviceId,
     [string]$Apk,

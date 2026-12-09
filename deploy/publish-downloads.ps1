@@ -16,7 +16,7 @@ param(
     [string]$DeviceId,
     [string]$ParentId,
     [string]$RunId,
-    [string]$Ssh = 'root@192.0.2.10',
+    [string]$Ssh = $(if ($env:SCREENTIME_SSH) { $env:SCREENTIME_SSH } else { 'root@192.0.2.10' }),
     [string]$SshDir = '/mnt/user/appdata/screentime/releases',
     [string]$Repo = 'jamesgallagher/ScreenTime'
 )
