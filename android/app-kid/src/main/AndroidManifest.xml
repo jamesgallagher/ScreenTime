@@ -102,6 +102,19 @@
             android:name=".update.UpdateResultReceiver"
             android:exported="false" />
 
+        <!--
+            One-tap updates for the family's own apps (docs/SPEC.md §12.1). Open to every app, so it checks the caller
+            and the file itself.
+        -->
+        <provider
+            android:name=".partner.PartnerInstallProvider"
+            android:authorities="au.screentime.kid.partnerinstall"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+        <receiver
+            android:name=".partner.PartnerResultReceiver"
+            android:exported="false" />
+
         <!-- Reply, Yes and No in a parent message's notification (docs/SPEC.md §12.13). Only its own notification sends these. -->
         <receiver
             android:name=".service.MessageActionReceiver"
