@@ -65,7 +65,9 @@ jobs:
       # The service is native AOT, which needs the C++ tools that GitHub's Windows runners have (docs/SPEC.md §12.2).
       - name: Build the MSI
         shell: pwsh
-        run: ./installer/build-msi.ps1 -Version 0.1.${{ github.run_number }}
+        # GitHub's counter started again at 1 on 9 Dec 2026, after 0.1.180: 200 more keeps every version newer than the
+        # last. deploy/publish-downloads.ps1 adds the same 200.
+        run: ./installer/build-msi.ps1 -Version "0.1.$(200 + ${{ github.run_number }})"
 
       - name: Upload the MSI
         uses: actions/upload-artifact@v7

@@ -1,7 +1,7 @@
 # Builds the Screen Time MSI (docs/SPEC.md §12.2): publishes the service as native AOT and the tray self-contained,
 # then builds src\ScreenTime.Installer. Run from windows\. CI's "installer" job runs it; native AOT needs the
 # "Desktop development with C++" tools, which GitHub's Windows runners have.
-#   -Version 0.1.7     the MSI's version (CI passes 0.1.<run number>)
+#   -Version 0.1.7     the MSI's version (CI passes 0.1.<200 + run number>)
 #   -NoAot             publish the service as a self-contained single file instead (only to try the MSI on a PC
 #                      without the C++ tools; never for a release)
 param([string]$Version = "0.1.0", [switch]$NoAot)

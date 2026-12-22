@@ -89,8 +89,9 @@ if ($Windows) {
     Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
     gh run download $id --repo $Repo --name ScreenTime-msi --dir $dir
     if ($LASTEXITCODE -ne 0) { throw "The MSI of run $number has expired (GitHub keeps it 14 days). Start a new build: gh workflow run windows.yml --repo jamesgallagher/ScreenTime --ref main" }
-    # CI builds it as version 0.1.<run number> (.github/workflows/windows.yml).
-    $version = "0.1.$number"
+    # CI builds it as version 0.1.<200 + run number> (.github/workflows/windows.yml).
+    $code = 200 + [int]$number
+    $version = "0.1.$code"
     $file = "ScreenTime-$version.msi"
-    Send-File (Join-Path $dir 'ScreenTime.msi') $file 'windows.json' (Describe (Join-Path $dir 'ScreenTime.msi') $file $version $number $DeviceId)
+    Send-File (Join-Path $dir 'ScreenTime.msi') $file 'windows.json' (Describe (Join-Path $dir 'ScreenTime.msi') $file $version $code $DeviceId)
 }
