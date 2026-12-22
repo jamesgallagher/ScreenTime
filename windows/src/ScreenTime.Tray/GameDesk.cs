@@ -16,6 +16,9 @@ internal static partial class GameDesk
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
+    /// <summary>Long enough for Epic to open, sign in and check the game; it is short enough not to surprise anyone later.</summary>
+    private static readonly TimeSpan EpicWait = TimeSpan.FromMinutes(2);
+
     private static string ListPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ScreenTime", "games.json");
 
@@ -58,7 +61,7 @@ internal static partial class GameDesk
 
     /// <summary>
     /// Starts the game a shortcut names. A known game's <c>config.ini</c> is fixed first when it needs it. When the
-    /// game cannot be started, a small message says so.
+    /// game cannot be started, a small message says so. A game that Epic must start goes to <see cref="PlayThroughEpic"/>.
     /// </summary>
     public static void Play(string id, Action<string> log)
     {
@@ -67,6 +70,11 @@ internal static partial class GameDesk
         {
             log($"play: no game {id}");
             Sorry("That game is not set up on this PC any more.");
+            return;
+        }
+        if (KnownGames.ById(game.Id)?.Epic is { } epic)
+        {
+            PlayThroughEpic(game, epic, log);
             return;
         }
         var plan = GameLaunch.Plan(new GameShortcut(game.Id, game.Label, game.ExePath), ReadOrNull);
@@ -83,19 +91,62 @@ internal static partial class GameDesk
                 log($"play: could not write {plan.ConfigPath} ({e.Message})");
             }
         }
+        Start(game.Label, plan.Exe, plan.WorkingFolder, "", log);
+    }
+
+    /// <summary>
+    /// Asks Epic to start the game, ends the program Epic starts before it asks for an administrator, and starts the
+    /// game's own launcher without one, with exactly what Epic passed. That holds a sign-in, so it is never logged.
+    /// If the program is not caught in time, Windows asks as it does without Screen Time.
+    /// </summary>
+    private static void PlayThroughEpic(DeskGame game, EpicStart epic, Action<string> log)
+    {
         try
         {
-            var start = new ProcessStartInfo(plan.Exe) { UseShellExecute = false, WorkingDirectory = plan.WorkingFolder };
+            using var one = new Mutex(initiallyOwned: true, $@"Local\ScreenTime.Play.{game.Id}", out var first);
+            using (Process.Start(new ProcessStartInfo(epic.Link) { UseShellExecute = true })) { }
+            log($"play: asked Epic to start {game.Label}");
+            // The shortcut was opened twice: the first one is still waiting for Epic and does the rest.
+            if (!first) return;
+            if (ProcessCatcher.Catch(game.ExePath, EpicWait) is not { } commandLine)
+            {
+                log($"play: Epic did not start {game.Label} in time");
+                Sorry($"Epic Games did not start {game.Label}. It may need an update, or you may need to sign in to Epic. Then try again.");
+                return;
+            }
+            if (EpicLaunch.FindLauncher(game.ExePath, epic.LauncherName, SubFolders, File.Exists) is not { } launcher)
+            {
+                log($"play: no {epic.LauncherName} next to {game.ExePath}");
+                Sorry($"Screen Time could not start {game.Label}. It may have moved or need an update. Ask Mum or Dad.");
+                return;
+            }
+            Start(game.Label, launcher, Path.GetDirectoryName(launcher)!, EpicLaunch.ArgumentsOf(commandLine), log);
+        }
+        catch (Exception e) when (e is Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            log($"play: could not start {game.Label} through Epic ({e.Message})");
+            Sorry($"Screen Time could not start {game.Label}. Epic Games may be missing. Ask Mum or Dad.");
+        }
+    }
+
+    /// <summary>Starts <paramref name="exe"/> without asking for an administrator.</summary>
+    private static void Start(string label, string exe, string folder, string arguments, Action<string> log)
+    {
+        try
+        {
+            var start = new ProcessStartInfo(exe, arguments) { UseShellExecute = false, WorkingDirectory = folder };
             start.Environment[GameLaunch.CompatVariable] = GameLaunch.CompatValue;
             using var process = Process.Start(start);
-            log($"play: started {game.Label} pid {process?.Id}");
+            log($"play: started {label} pid {process?.Id}");
         }
         catch (Exception e) when (e is Win32Exception or IOException or InvalidOperationException)
         {
-            log($"play: could not start {plan.Exe} ({e.Message})");
-            Sorry($"Screen Time could not start {game.Label}. It may have moved or need an update. Ask Mum or Dad.");
+            log($"play: could not start {exe} ({e.Message})");
+            Sorry($"Screen Time could not start {label}. It may have moved or need an update. Ask Mum or Dad.");
         }
     }
+
+    private static string[] SubFolders(string folder) => Directory.Exists(folder) ? Directory.GetDirectories(folder) : [];
 
     private static void Sorry(string text) => MessageBox(IntPtr.Zero, text, "Screen Time", 0x40);
 

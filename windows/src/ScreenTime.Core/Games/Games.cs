@@ -8,9 +8,16 @@ namespace ScreenTime.Core.Games;
 /// A game Screen Time can find on a PC (docs/SPEC.md §12.6). <c>ExeName</c> is the file it looks for.
 /// <c>FixSubChannels</c> are the <c>sub_channel</c> values in the game's <c>config.ini</c> that stop it starting without
 /// its launcher (3 is the Epic Games build, 6 the Google Play Games build); they are set to the official channel
-/// before each start.
+/// before each start. <c>Epic</c> is set for a game that only starts with the sign-in the Epic Games launcher passes it.
 /// </summary>
-public sealed record KnownGame(string Id, string Label, string ExeName, IReadOnlyList<string> FixSubChannels);
+public sealed record KnownGame(string Id, string Label, string ExeName, IReadOnlyList<string> FixSubChannels, EpicStart? Epic = null);
+
+/// <summary>
+/// How to start a game that Epic must start (docs/SPEC.md §12.6). <c>Link</c> asks Epic to start it. Epic then runs the
+/// game's <see cref="KnownGame.ExeName"/>, which would ask for an administrator to run <c>LauncherName</c> from the
+/// folder of its version.
+/// </summary>
+public sealed record EpicStart(string Link, string LauncherName);
 
 /// <summary>The games Screen Time knows. Only what was tried: see docs/SPEC.md §12.6.</summary>
 public static class KnownGames
@@ -19,6 +26,11 @@ public static class KnownGames
     [
         new("genshin", "Genshin Impact", "GenshinImpact.exe", ["6"]),
         new("starrail", "Honkai: Star Rail", "StarRail.exe", ["3"]),
+        // "Launcher.exe" says nothing by itself, so the folders Epic makes for the game are part of the name.
+        new("silverpalace", "Silver Palace", @"SilverPalaceLauncherEpic\epic\Launcher.exe", [],
+            new EpicStart(
+                "com.epicgames.launcher://apps/4d49afde9c7542fbb755b3747005bcdc%3A30c1a830cd2f4f3398bb4d4649f09267%3A2a4ea9858dfc4c838604d7539c0f468a?action=launch&silent=true",
+                "SilverPalaceLauncherGlobal.exe")),
     ];
 
     /// <summary>The known game with this id, or null for a program a parent added.</summary>
@@ -131,6 +143,42 @@ public static class GameLaunch
         if (before is null) return new LaunchPlan(game.ExePath, folder, null, null);
         var after = ChannelFix.Apply(before, known.FixSubChannels);
         return after == before ? new LaunchPlan(game.ExePath, folder, null, null) : new LaunchPlan(game.ExePath, folder, configPath, after);
+    }
+}
+
+/// <summary>A game's own launcher, started with what Epic passed for this start (docs/SPEC.md §12.6).</summary>
+public static class EpicLaunch
+{
+    /// <summary>
+    /// The launcher in the newest version folder next to <paramref name="starterExe"/> (<c>epic\1.2.8.2379\</c>), or null
+    /// when there is none. An update adds a folder, so this is looked up at every start.
+    /// </summary>
+    public static string? FindLauncher(string starterExe, string launcherName, Func<string, IEnumerable<string>> folders, Func<string, bool> fileExists)
+    {
+        var parent = starterExe[..starterExe.LastIndexOf('\\')];
+        return folders(parent)
+            .Select(f => (Path: f.TrimEnd('\\') + "\\" + launcherName, Version: VersionOf(f)))
+            .Where(f => f.Version is not null && fileExists(f.Path))
+            .OrderByDescending(f => f.Version)
+            .Select(f => f.Path)
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// The arguments of a command line, exactly as they were, without the program at its start. They hold a sign-in:
+    /// never log or keep them.
+    /// </summary>
+    public static string ArgumentsOf(string commandLine)
+    {
+        var line = commandLine.TrimStart();
+        var end = line.StartsWith('"') ? line.IndexOf('"', 1) + 1 : line.IndexOfAny([' ', '\t']);
+        return end <= 0 ? "" : line[end..].Trim();
+    }
+
+    private static Version? VersionOf(string folder)
+    {
+        var trimmed = folder.TrimEnd('\\');
+        return Version.TryParse(trimmed[(trimmed.LastIndexOf('\\') + 1)..], out var version) ? version : null;
     }
 }
 

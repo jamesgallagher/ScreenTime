@@ -42,6 +42,44 @@ public class GamesTests
         Assert.Equal([Genshin, StarRail], found);
     }
 
+    private const string SilverExe = @"C:\Program Files\Epic Games\SilverPalaceLauncherEpic\epic\Launcher.exe";
+
+    [Fact]
+    public void FindsSilverPalaceByItsEpicFolderAndNoOtherLauncher()
+    {
+        var disk = new Disk(SilverExe, @"C:\Program Files\Other\epic\Launcher.exe", @"C:\Program Files\Launcher.exe");
+        Assert.Equal([new GameShortcut("silverpalace", "Silver Palace", SilverExe)], GameFinder.Find([@"C:\"], disk.Folders, disk.Exists));
+        var others = new Disk(@"C:\Program Files\Other\epic\Launcher.exe", @"C:\Program Files\Launcher.exe");
+        Assert.Empty(GameFinder.Find([@"C:\"], others.Folders, others.Exists));
+    }
+
+    [Fact]
+    public void OnlySilverPalaceIsStartedThroughEpic()
+    {
+        Assert.Equal(["silverpalace"], KnownGames.All.Where(g => g.Epic is not null).Select(g => g.Id));
+        Assert.StartsWith("com.epicgames.launcher://apps/", KnownGames.ById("silverpalace")!.Epic!.Link);
+    }
+
+    [Fact]
+    public void TheNewestVersionOfTheLauncherIsStarted()
+    {
+        const string epic = @"C:\Program Files\Epic Games\SilverPalaceLauncherEpic\epic\";
+        const string name = "SilverPalaceLauncherGlobal.exe";
+        // 1.2.10 is newer than 1.2.9; 1.3.0 has no launcher yet; Game is not a version.
+        var disk = new Disk(epic + @"1.2.9.1\" + name, epic + @"1.2.10.5\" + name, epic + @"1.3.0.0\part.tmp", epic + @"Game\" + name);
+        Assert.Equal(epic + @"1.2.10.5\" + name, EpicLaunch.FindLauncher(SilverExe, name, disk.Folders, disk.Exists));
+        Assert.Null(EpicLaunch.FindLauncher(SilverExe, name, _ => [], _ => true));
+        Assert.Null(EpicLaunch.FindLauncher(SilverExe, name, disk.Folders, _ => false));
+    }
+
+    [Theory]
+    [InlineData("\"C:\\a b\\Launcher.exe\" -AUTH_TYPE=x -epicusername=\"Some One\"", "-AUTH_TYPE=x -epicusername=\"Some One\"")]
+    [InlineData("C:\\a\\Launcher.exe  -EpicPortal", "-EpicPortal")]
+    [InlineData("\"C:\\a b\\Launcher.exe\"", "")]
+    [InlineData("C:\\a\\Launcher.exe", "")]
+    [InlineData("", "")]
+    public void EpicsArgumentsArePassedOnExactly(string commandLine, string arguments) => Assert.Equal(arguments, EpicLaunch.ArgumentsOf(commandLine));
+
     [Fact]
     public void FindsNothingOnAPcWithoutThem()
     {
@@ -53,11 +91,11 @@ public class GamesTests
     [Fact]
     public void TakesTheCopyNearestARootAndStopsWhenAllAreFound()
     {
-        var disk = new Disk(@"C:\a\b\c\GenshinImpact.exe", @"C:\Games\GenshinImpact.exe", @"C:\Games\StarRail.exe", @"C:\x\1\f.txt", @"C:\x\2\f.txt");
+        var disk = new Disk(@"C:\a\b\c\GenshinImpact.exe", @"C:\Games\GenshinImpact.exe", @"C:\Games\StarRail.exe", @"C:\Games\SilverPalaceLauncherEpic\epic\Launcher.exe", @"C:\x\1\f.txt", @"C:\x\2\f.txt");
         var found = GameFinder.Find([@"C:\"], disk.Folders, disk.Exists);
         Assert.Equal(@"C:\Games\GenshinImpact.exe", found[0].ExePath);
         Assert.Equal(@"C:\Games\StarRail.exe", found[1].ExePath);
-        // The root and a are opened; both games are in Games, so Games and x never are.
+        // The root and a are opened; all the games are in Games, so Games and x never are.
         Assert.Equal(2, disk.Listed);
     }
 
